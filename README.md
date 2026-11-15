@@ -1,5 +1,8 @@
 # WorkplaceOps AI
 
+**Languages represented in this repository:**
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white) ![HTML](https://img.shields.io/badge/HTML-E34F26?logo=html5&logoColor=white) ![CSS](https://img.shields.io/badge/CSS-1572B6?logo=css3&logoColor=white)
+
 **A runnable, local-only enterprise IT automation portfolio project** showing how a workplace engineering team can reduce manual work without giving an AI model privileged access to production systems.
 
 **Python 3.11+ · FastAPI · SQLite · HTML/CSS/JavaScript · Optional local Ollama · pytest · Docker · GitHub Actions**

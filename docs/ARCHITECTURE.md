@@ -19,7 +19,11 @@ Reduce operational toil by improving *handoffs* before attempting production rem
 
 ## Expense review
 
-The [expense agent](EXPENSE_AGENT.md) records a versioned SQLite checkpoint after each observation. Its optional local planner selects read-only tools. The application enforces policy limits and checks for duplicate claims when a reviewer approves.
+The [expense agent](EXPENSE_AGENT.md) uses a compiled LangGraph state graph. The application stores checkpoints in SQLite together with the revision and audit event. The plan node always runs the receipt and duplicate checks first. Only complete claims reach the tool selector. In offline mode the selector uses Naive Bayes. In live mode Ollama returns a constrained tool name, and the same classifier independently checks each proposed spending category.
+
+Model calls run outside the write transaction. When the response arrives, the graph verifies that the saved revision is still current before it persists the result. A cancelled run cannot be reopened by a delayed response. An outage pauses work until the reviewer explicitly retries. A reviewer decision rechecks the ledger under a write lock. A partial unique index on approved vendor and reference pairs prevents a second approval.
+
+The metrics endpoint summarizes stored traces without exposing vendor names or purchase text. See the [live measurements and failure drill](EVALUATION.md) for timing and scope.
 
 ## Ticket AI boundary
 

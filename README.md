@@ -3,29 +3,33 @@
 **Languages represented in this repository:**
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white) ![HTML](https://img.shields.io/badge/HTML-E34F26?logo=html5&logoColor=white) ![CSS](https://img.shields.io/badge/CSS-1572B6?logo=css3&logoColor=white)
 
-**A runnable, local-only enterprise IT automation portfolio project** showing how a workplace engineering team can reduce manual work without giving an AI model privileged access to production systems.
+WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI server. A reviewer can inspect each decision, pause a claim and recover its saved checks after a restart.
 
-**Python 3.11+ · FastAPI · SQLite · HTML/CSS/JavaScript · Optional local Ollama · pytest · Docker · GitHub Actions**
+**Python 3.11+ · FastAPI · SQLite · HTML/CSS/JavaScript · LangGraph · Ollama · pytest · Docker · GitHub Actions**
 
-> **Safety / scope:** This repository contains fictional users, devices, tickets, and meetings. It has **no live Jamf, Intune, Okta, Microsoft Graph, Zoom, email, or service-desk integration**. All mutations are confined to a local SQLite database. AI summaries default to explainable deterministic drafting; a local language model is optional. This is not a production-ready IAM, MDM, audit, or migration system.
+All people, purchases and tickets are fictional. All writes stay in the local demo. There are no connections to payment, identity, device or mail systems. Use demo data only.
 
-## Expense review agent
+## One receipt, two claims
 
-Try a simulated reimbursement from intake through human approval. The agent checks a receipt reference, searches for duplicates and selects a spending policy. SQLite checkpoints let the reviewer resume an interrupted claim. A local classifier works offline. Optional Ollama planning can choose the next read-only tool.
+A train fare goes through a receipt check, a duplicate search and a spending policy. Llama 3.2 chooses a read-only policy tool through Ollama. LangGraph routes the check, SQLite saves its outcome and a reviewer makes the decision. Submitting the same receipt again stops the second claim before another model call.
 
-[Run the walkthrough and reproduce the routing comparison](docs/EXPENSE_AGENT.md)
+[Watch the captioned recording](docs/media/expense-review.mp4?raw=true) · [Run locally](docs/EXPENSE_AGENT.md) · [Inspect the 48-case evaluation](docs/EVALUATION.md)
+
+[![Preview of the recorded expense workflow](docs/media/expense-review.webp)](docs/media/expense-review.mp4?raw=true)
+
+The live model matched **46 of 48** expected routes on synthetic inputs. Requiring agreement with the local classifier caught both wrong choices and held six valid claims for clarification. The [recovery test](docs/evidence/recovery.json) shows how an interrupted check resumed after a service restart.
 
 ## Available workflows
 
 | Workflow | What works locally | Real-world boundary |
 |---|---|---|
-| Expense review | Interactive JPY claims, local policy classification, three evidence checks and a human decision | Synthetic data, demo reviewer labels and no payments |
+| Expense review | JPY claims, offline or live policy selection, saved evidence, latency and token tracking | Synthetic data, demo reviewer labels and no payments |
 | Ticket triage | Read a fictional helpdesk ticket; classify by rules; attach fictional endpoint evidence; select an on-duty engineer; create an idempotent approval proposal; write a local simulated assignment after review | No ServiceNow/Jira integration or real ticket writes |
 | AI handoff | Produce a traceable engineer handoff using rules + curated KB; optionally use locally hosted Ollama to draft from these facts | No LLM decision-making, privilege escalation, or automatic execution |
 | Compliance evidence | Normalize Mac/Windows records; map illustrative controls; export JSON snapshot + SHA-256 manifest; detect tampering | No real MDM API calls, immutability, attestation, or certified compliance |
 | Patching communications | Target only devices with overdue patches and preview the message | No email delivery or device change |
 | Calendar cutover | Find Teams meetings still needing attention; flag recurring and external-attendee risks; draft owner-approved recreations | No real calendars accessed or automatic Teams→Zoom conversion |
-| Engineering practices | OpenAPI docs, audit events, isolated tests, Docker configuration, CI checks | No production auth, role enforcement, monitoring/alerting or deployment |
+| Engineering practices | OpenAPI docs, audit events, isolated tests, Docker configuration, CI checks | No production authentication, alerting or deployment |
 
 ## Architecture
 
@@ -51,9 +55,10 @@ The rules and device facts are the source of truth. A model can draft ticket exp
 
 **Prerequisites:** Python 3.11 or 3.12, Git. A browser. Docker and Ollama are optional. No cloud account, database installation, Node.js, secrets, or paid API is required for the base demo.
 
-1. Download and unzip the project. Open Terminal in the project folder:
+1. Clone the project or open an existing checkout of the expense branch.
 
    ```bash
+   git clone --branch feature/expense-review-agent --single-branch https://github.com/kartikeya27/workplace-ops-ai.git
    cd workplace-ops-ai
    ```
 
@@ -127,9 +132,9 @@ The rules and device facts are the source of truth. A model can draft ticket exp
     python -m workplace_ops
     ```
 
-### Optional: true local LLM generation through Ollama
+### Local generation through Ollama
 
-The main demo is fully functional **without** a model. If you want to show a model handling the ambiguous language in ticket handoffs, install [Ollama for macOS](https://ollama.com/download), follow its setup instructions, and download a small local model:
+For live expense routing and ticket handoffs, install and start [Ollama](https://ollama.com/download), then download the model.
 
 ```bash
 ollama --version
@@ -145,7 +150,7 @@ export WORKPLACE_OLLAMA_MODEL=llama3.2
 python -m workplace_ops
 ```
 
-In the dashboard, choose **Draft AI handoff**. The response will be labelled `ollama-local` and list the tool trace. The output is **advisory**; an engineer must review it. Running the model requires local download time, storage, and enough memory, so do not rely on it for a time-constrained demo. The endpoint sends only bounded demo data to `127.0.0.1:11434`.
+Open [Expense review](http://127.0.0.1:8000/expenses) and run a new claim with a unique receipt reference to see model timing and token usage. For support tickets, choose **Draft AI handoff** on the main dashboard. The response will be labelled `ollama-local` and list the tool trace. The output is **advisory**; an engineer must review it. Running the model requires local download time, storage, and enough memory, so do not rely on it for a time-constrained demo. The endpoint sends only bounded demo data to `127.0.0.1:11434`.
 
 To disable the model and return to the reliable offline mode:
 

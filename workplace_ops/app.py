@@ -48,7 +48,8 @@ def create_app(database_path=None):
 
     @app.get('/api/ai/config')
     def ai_config():
-        return {'mode': ai.mode(), 'external_model_api_used': False, 'approval_required': True}
+        return {'mode': ai.mode(), 'model': ai.model_name() if ai.mode() == 'ollama-local' else 'naive-bayes',
+                'external_model_api_used': False, 'approval_required': True}
 
     @app.post('/api/tickets/{ticket_id}/ai-summary')
     def ai_summary(ticket_id: str):

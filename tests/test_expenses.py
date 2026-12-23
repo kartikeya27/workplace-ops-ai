@@ -1,4 +1,5 @@
 """Exercise the product via HTTP with isolated fixtures and no external services."""
+import json
 import os
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from workplace_ops import expense_policy as policy
 
 class Reviews(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, {"WORKPLACE_AI_MODE": "deterministic"})
+        env = patch.dict(os.environ, {"WORKPLACE_AI_MODE": "deterministic", "WORKPLACE_OLLAMA_MODEL": "llama3.2"})
         env.start()
         self.addCleanup(env.stop)
         tmp = tempfile.TemporaryDirectory()
@@ -116,15 +117,18 @@ class Reviews(unittest.TestCase):
         self.assertEqual(self.investigate(self.submit())["status"], "review")
 
     def test_cancel_wins_against_late_planner(self):
-        run = self.submit()
+        run = self.step(self.step(self.submit()))
 
         def interrupt(snapshot):
             self.assertEqual(self.decide(snapshot, "cancel").status_code, 200)
-            return "receipt"
+            return "travel", {}
 
         with patch.object(policy, "choose", side_effect=interrupt):
-            self.assertEqual(self.api.post(self.url(run) + "/step", json={"version": 0}).status_code, 409)
-        self.assertEqual(self.api.get(self.url(run)).json()["trace"], [])
+            result = self.api.post(self.url(run) + "/step", json={"version": run["version"]})
+            self.assertEqual(result.status_code, 409)
+        saved = self.api.get(self.url(run)).json()
+        self.assertEqual(saved["trace"], run["trace"])
+        self.assertEqual(saved["status"], "cancelled")
 
     def test_category_limits_and_missing_evidence(self):
         for name, ceiling in policy.LIMITS.items():
@@ -150,38 +154,133 @@ class Reviews(unittest.TestCase):
         self.investigate(self.submit())
         http.assert_not_called()
 
-    @patch.object(policy, "HTTPConnection")
-    def test_ollama_protocol_observation_loop_and_privacy(self, http):
+    def finish(self, run):
+        result = self.api.post(self.url(run) + "/run", json={"version": run["version"]})
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    @staticmethod
+    def reply(tool="travel", **overrides):
+        return json.dumps(dict({"model": "llama3.2", "response": json.dumps({"tool": tool}),
+                                "done": True, "prompt_eval_count": 77, "eval_count": 8,
+                                "total_duration": 452300000}, **overrides)).encode()
+
+    def live_fixture(self, http):
         os.environ["WORKPLACE_AI_MODE"] = "ollama"
         response = http.return_value.getresponse.return_value
         response.status = 200
-        import json
-        response.read.side_effect = [json.dumps({"done": True, "response": json.dumps({"tool": t})})
-                                     for t in ("travel", "receipt", "ledger")]
-        done = self.investigate(self.submit(purpose="Airport fare for employee@example.org"))
-        self.assertEqual(done["status"], "review")
-        self.assertEqual([s["tool"] for s in done["trace"]], ["travel", "receipt", "ledger"])
-        self.assertEqual(http.call_count, 3)
-        last = http.return_value.request.call_args.args[2]
-        self.assertIn("Receipt reference supplied", last)
-        for private in ("DEMO RAIL", "R108", "employee@example.org"):
-            self.assertNotIn(private, last)
+        response.read.return_value = self.reply()
+        return response
+
+    @patch.object(policy, "HTTPConnection")
+    def test_ollama_route_and_privacy(self, http):
+        self.live_fixture(http)
+        claim = self.submit(purpose="Airport fare for employee@example.org")
+        ready = self.investigate(claim)
+        self.assertEqual(ready["status"], "review")
+        self.assertEqual([s["tool"] for s in ready["trace"]], ["receipt", "ledger", "travel"])
+        self.assertEqual(http.call_count, 1)
+        req = json.loads(http.return_value.request.call_args.args[2])
+        self.assertCountEqual(req["format"]["properties"]["tool"]["enum"], policy.TOOLS)
+        self.assertIn("[EMAIL]", req["prompt"])
+        for private in ("DEMO RAIL", "R108", "6800", "employee@example.org", claim["id"]):
+            self.assertNotIn(private, req["prompt"])
+        self.assertEqual(ready["trace"][-1]["inference"]["server_ms"], 452.3)
 
     @patch.object(policy, "HTTPConnection")
     def test_ollama_invalid_or_inconsistent_actions_fail_closed(self, http):
-        os.environ["WORKPLACE_AI_MODE"] = "ollama"
-        response = http.return_value.getresponse.return_value
-        response.status = 200
-        import json
-        for choice in ({"tool": "approve"}, {"tool": "travel", "yen": 1}, {"tool": "software"}):
-            response.read.return_value = json.dumps({"done": True, "response": json.dumps(choice)})
-            run = self.step(self.submit())
+        response = self.live_fixture(http)
+        for reply in [self.reply("approve"), self.reply("receipt"), self.reply("ledger"),
+                      self.reply("travel", response='{"tool":"travel","yen":1}'),
+                      self.reply("software"), self.reply(done=False), self.reply(model="other"),
+                      self.reply(response="{}"), b"bad JSON", b"x" * 32769, b"null"]:
+            response.read.return_value = reply
+            run = self.finish(self.submit())
+            self.assertEqual(run["status"], "blocked", reply[:100])
+            self.assertEqual(self.decide(run).status_code, 409)
+            self.assertEqual(self.api.post(self.url(run) + "/run", json={"version": 3}).status_code, 409)
+
+    @patch.object(policy, "HTTPConnection")
+    def test_missing_and_duplicate_short_circuit_inference(self, http):
+        self.live_fixture(http)
+        self.assertEqual(self.finish(self.submit(receipt=""))["status"], "blocked")
+        http.assert_not_called()
+        ready = self.finish(self.submit())
+        self.assertEqual(self.decide(ready).json()["status"], "approved")
+        duplicate = self.finish(self.submit())
+        self.assertEqual(duplicate["trace"][-1]["tool"], "ledger")
+        self.assertEqual(duplicate["status"], "blocked")
+        self.assertEqual(http.call_count, 1)
+
+    @patch.object(policy, "HTTPConnection")
+    def test_timeout_restart_and_recovery(self, http):
+        response = self.live_fixture(http)
+        response.read.side_effect = [TimeoutError("private"), self.reply()]
+        paused = self.finish(self.submit())
+        self.assertEqual(paused["status"], "running")
+        self.assertEqual(paused["trace"][-1]["inference"]["error"], "timeout")
+        self.assertNotIn("private", json.dumps(paused))
+        self.assertEqual(self.decide(paused).status_code, 409)
+        self.api.close()
+        self.api = TestClient(create_app(self.db))
+        self.addCleanup(self.api.close)
+        saved = self.api.get(self.url(paused)).json()
+        ready = self.finish(saved)
+        self.assertEqual(ready["status"], "review")
+        self.assertEqual([e["tool"] for e in ready["trace"]],
+                         ["receipt", "ledger", "planner_error", "travel"])
+        self.assertEqual(self.api.post(self.url(paused) + "/run", json={"version": 3}).status_code, 409)
+        self.assertEqual(http.call_count, 2)
+        stats = self.api.get("/api/expenses/metrics").json()
+        self.assertEqual(stats["ollama"]["calls"], 2)
+        self.assertEqual(stats["ollama"]["errors"], 1)
+        self.assertEqual(stats["ollama"]["input_tokens"], 77)
+        self.assertEqual(stats["ollama"]["output_tokens"], 8)
+        self.assertNotIn("DEMO RAIL", json.dumps(stats))
+
+    @patch.object(policy, "HTTPConnection")
+    def test_outage_budget_survives_resumes(self, http):
+        self.live_fixture(http)
+        http.return_value.request.side_effect = ConnectionRefusedError()
+        run = self.submit()
+        for attempt in range(1, 4):
+            run = self.finish(run)
+            self.assertEqual(http.call_count, attempt)
+            self.assertEqual(self.decide(run).status_code, 409)
+        self.assertEqual(run["status"], "blocked")
+        self.assertEqual(len(run["trace"]), 5)
+
+    @patch.object(policy, "HTTPConnection")
+    def test_server_errors_and_model_missing(self, http):
+        response = self.live_fixture(http)
+        for status, reason in [(404, "model_missing"), (503, "server_error")]:
+            response.status = status
+            run = self.finish(self.submit())
+            self.assertEqual(run["trace"][-1]["inference"]["error"], reason)
+            self.assertEqual(self.decide(run).status_code, 409)
+
+    @patch.object(policy, "HTTPConnection")
+    def test_cloud_model_is_refused(self, http):
+        self.live_fixture(http)
+        os.environ["WORKPLACE_OLLAMA_MODEL"] = "demo:cloud"
+        run = self.finish(self.submit())
+        self.assertEqual(run["status"], "blocked")
+        http.assert_not_called()
+
+    def test_graph_resumes_one_step_without_replaying_receipt(self):
+        run = self.step(self.submit())
+        ready = self.finish(run)
+        self.assertEqual(ready["trace"][:1], run["trace"])
+        self.assertEqual(ready["status"], "review")
+        self.assertEqual(len(ready["trace"]), 3)
+        self.assertEqual(self.api.get("/api/expenses/metrics").json()["ollama"]["calls"], 0)
+
+    @patch.object(policy, "HTTPConnection")
+    def test_llm_cannot_bypass_limits_or_overrule_the_local_guard(self, http):
+        response = self.live_fixture(http)
+        for description, tool in [("Taxi fare", "software"), ("Taxi and toner", "travel"),
+                                  ("Photography", "refer"), ("Taxi", "travel")]:
+            response.read.return_value = self.reply(tool)
+            run = self.finish(self.submit(purpose=description, yen=20001 if description == "Taxi" else 1200))
             self.assertEqual(run["status"], "blocked")
             self.assertEqual(self.decide(run).status_code, 409)
-        response.read.return_value = json.dumps({"done": True, "response": '{"tool":"receipt"}'})
-        self.assertEqual(self.step(self.step(self.submit()))["status"], "blocked")
-        response.read.return_value = "bad JSON"
-        self.assertEqual(self.step(self.submit())["status"], "blocked")
-        response.read.side_effect = TimeoutError()
-        done = self.step(self.submit())
-        self.assertEqual((done["status"], done["trace"][-1]["tool"]), ("blocked", "planner_error"))

@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import expenses
+from . import expense_graph, expense_metrics, expenses
 
 
 class Input(BaseModel):
@@ -63,6 +63,10 @@ def router(path):
                                  ORDER BY updated_at DESC, rowid DESC LIMIT 30""")
             return [dict(row) for row in rows]
 
+    @api.get("/metrics")
+    def metrics():
+        return expense_metrics.recent(path)
+
     @api.get("/{run_id}")
     def read(run_id: UUID):
         with expenses.transaction(path) as db:
@@ -70,7 +74,11 @@ def router(path):
 
     @api.post("/{run_id}/step")
     def advance(run_id: UUID, body: Revision):
-        return call(expenses.step, path, str(run_id), body.version)
+        return call(expense_graph.advance, path, str(run_id), body.version, True)
+
+    @api.post("/{run_id}/run")
+    def run_all(run_id: UUID, body: Revision):
+        return call(expense_graph.advance, path, str(run_id), body.version)
 
     @api.post("/{run_id}/decision")
     def decision(run_id: UUID, body: Decision):

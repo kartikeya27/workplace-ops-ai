@@ -1,7 +1,6 @@
 """Checkpointed review. All state, approvals and expense references stay in the demo DB."""
 import json
 from contextlib import contextmanager, closing
-from time import monotonic
 from uuid import uuid4
 
 from . import ai, expense_policy as policy
@@ -103,38 +102,6 @@ def save(db, run, status, detail, actor="expense-agent", reviewer=None):
                (status, detail, json.dumps(run["trace"]), reviewer, now(), run["id"]))
     event(db, actor, "EXPENSE_" + status.upper(), run["id"], detail)
     return get(db, run["id"])
-
-
-def step(path, run_id, version):
-    with transaction(path) as db:
-        snapshot = get(db, run_id)
-    if snapshot["version"] != version or snapshot["status"] != "running":
-        raise ValueError("Review changed. Reload before continuing.")
-    # Never keep a database lock during inference. Stale responses cannot write a checkpoint.
-    start = monotonic()
-    try:
-        tool = policy.choose(snapshot)
-    except policy.PlannerUnavailable:
-        tool = "planner_error"
-
-    with transaction(path, write=True) as db:
-        run = get(db, run_id)
-        if run["version"] != version or run["status"] != "running":
-            raise ValueError("Review changed during planning. Reload the current result.")
-        if tool == "planner_error":
-            ok, detail = False, "No valid model response. Review manually or start a new run."
-        else:
-            ok, detail = observe(db, run, tool)
-        run["trace"].append({"tool": tool, "result": detail, "ok": ok,
-                             "elapsed_ms": round((monotonic() - start) * 1000, 2)})
-        if not ok:
-            return save(db, run, "blocked", detail)
-        seen = {item["tool"] for item in run["trace"]}
-        if {"receipt", "ledger"} <= seen and seen.intersection(policy.LIMITS):
-            return save(db, run, "review", "All checks passed. A person must decide.")
-        if len(run["trace"]) >= 3:
-            return save(db, run, "blocked", "Tool budget exhausted.")
-        return save(db, run, "running", detail)
 
 
 def decide(path, run_id, version, action, reviewer):

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Expense review · WorkplaceOps AI</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/expenses.css">
+  <script src="/static/expenses.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <nav>
+    <a href="/" class="brand">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 7l7 18 6-14 6 14 7-18" fill="none" stroke="#67ded3" stroke-linejoin="round" stroke-width="3.5"/>
+      </svg>WorkplaceOps AI
+    </a>
+    <span>Local simulation <i>·</i> No payments</span>
+  </nav>
+  <header class="masthead">
+    <div><h1>Expense <span>review</span></h1>
+      <p>Check a claim and inspect the evidence before making a decision.</p></div>
+    <div class="runtime"><span>LangGraph</span><strong id="mode">Reading configuration…</strong></div>
+  </header>
+  <p id="message" role="alert"></p>
+  <main>
+    <div class="duo">
+      <section class="panel">
+        <div class="eyebrow">01 / Claim</div>
+        <h2>New expense</h2>
+        <p>Use a sample or enter a fictional expense in English.</p>
+        <div id="samples" aria-label="Examples">
+          <button class="secondary" data-sample="train">Train fare</button>
+          <button class="secondary" data-sample="software">Over limit</button>
+          <button class="secondary" data-sample="missing">Missing receipt</button>
+          <button class="secondary" data-sample="mixed">Mixed items</button>
+        </div>
+        <form id="claim">
+          <label for="purpose">Purchase description</label>
+          <input id="purpose" required minlength="3" maxlength="240" value="Shinkansen ticket to Tokyo">
+          <label for="vendor">Vendor</label>
+          <input id="vendor" required minlength="2" maxlength="64" value="Sample Rail">
+          <div class="two-col">
+            <div><label for="yen">Amount in JPY</label><input id="yen" type="number" min="1" max="10000000" step="1" value="6800" required></div>
+            <div><label for="receipt">Receipt reference</label><input id="receipt" maxlength="40" value="RAIL-4401"></div>
+          </div>
+          <button class="primary" id="start">Run review</button>
+          <button class="secondary" id="save" type="button">Save for later</button>
+        </form>
+        <details><summary>How the checks work</summary>
+          <p>Each claim needs a receipt reference and a unique vendor and receipt pair. The policy tool checks a fictional limit of ¥20,000 for travel, ¥12,000 for software or ¥5,000 for supplies.</p>
+          <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. Receipt images and payments are outside this demo.</p>
+        </details>
+      </section>
+      <section class="panel evidence" aria-live="polite">
+        <div class="evidence-title"><span class="eyebrow">02 / Evidence</span><span id="revision"></span></div>
+        <h2 id="status">Ready to begin</h2>
+        <p id="summary">Run the sample claim to see the checks and the selected policy.</p>
+        <ol id="trace"></ol>
+        <div id="idle">
+          <b>1</b><div>Receipt reference<small>Check for a reference before processing the claim.</small></div>
+          <b>2</b><div>Duplicate search<small>Look for a prior approval in the local ledger.</small></div>
+          <b>3</b><div>Policy selection<small>Choose a spending rule or request clarification.</small></div>
+        </div>
+        <div id="usage" hidden></div>
+        <strong id="detail"></strong>
+        <div id="controls" hidden>
+          <button id="resume" class="primary">Resume checks</button>
+          <button id="one" class="secondary">One step</button>
+          <button id="cancel" class="secondary">Cancel review</button>
+          <div id="decision" hidden>
+            <label for="reviewer">Reviewer label for this simulation</label>
+            <input id="reviewer" value="Demo Reviewer" minlength="2" maxlength="50" required>
+            <button id="approve" class="primary">Approve locally</button>
+            <button id="reject" class="secondary">Reject</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <section class="panel telemetry" aria-label="Recent model metrics">
+      <div><div class="eyebrow">03 / Ollama</div><small>Last 100 reviews</small></div>
+      <div><small>Model calls</small><strong id="calls">—</strong></div>
+      <div><small>Failed calls</small><strong id="errors">—</strong></div>
+      <div><small>Median latency</small><strong id="p50">—</strong></div>
+      <div><small>p95 latency</small><strong id="p95">—</strong></div>
+      <div><small>Input / output tokens</small><strong id="tokens">—</strong></div>
+    </section>
+    <section class="panel">
+      <div class="section-head"><div><div class="eyebrow">04 / History</div><h2>Recent reviews</h2></div>
+        <button id="reload" class="secondary">Refresh</button></div>
+      <div id="history"></div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

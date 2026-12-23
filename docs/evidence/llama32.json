@@ -1,0 +1,765 @@
+{
+  "started_utc": "2026-12-23T02:41:57+00:00",
+  "model": "llama3.2:latest",
+  "digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+  "ollama_version": "0.40.25",
+  "langgraph": "1.3.6",
+  "python": "3.12.16",
+  "prompt_sha256": "8fce1f17cc9f14b12be687f4b645f317db1a05cf52653da323c2ab7c3628e75a",
+  "datasets": {
+    "expense_cases.json": {
+      "sha256": "0ffca2a51b5bada01ed4d49a54540e051ebfd5de54eb2375beef0282cb394d66",
+      "summary": {
+        "cases": 24,
+        "expected_categories": {
+          "travel": 6,
+          "software": 6,
+          "supplies": 6,
+          "refer": 6
+        },
+        "model_matches": 24,
+        "local_matches": 21,
+        "agreement": 21,
+        "ready_for_human": 15,
+        "incorrectly_ready": 0,
+        "blocked": 9,
+        "unnecessary_blocks": 3,
+        "ollama": {
+          "calls": 24,
+          "errors": 0,
+          "p50_ms": 707.85,
+          "p95_ms": 792.33,
+          "input_tokens": 4380,
+          "output_tokens": 164
+        }
+      },
+      "results": [
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 186,
+            "output_tokens": 7,
+            "server_ms": 737.84,
+            "load_ms": 1.51,
+            "latency_ms": 740.12
+          },
+          "case": 1
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 752.38,
+            "load_ms": 0.87,
+            "latency_ms": 754.83
+          },
+          "case": 2
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 728.25,
+            "load_ms": 1.03,
+            "latency_ms": 730.15
+          },
+          "case": 3
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 712.85,
+            "load_ms": 1.14,
+            "latency_ms": 714.68
+          },
+          "case": 4
+        },
+        {
+          "expected": "travel",
+          "local": "refer",
+          "model_choice": "travel",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 657.4,
+            "load_ms": 1.18,
+            "latency_ms": 659.29
+          },
+          "case": 5
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 678.51,
+            "load_ms": 0.7,
+            "latency_ms": 680.41
+          },
+          "case": 6
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 726.15,
+            "load_ms": 0.7,
+            "latency_ms": 728.57
+          },
+          "case": 7
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 181,
+            "output_tokens": 7,
+            "server_ms": 684.17,
+            "load_ms": 1.11,
+            "latency_ms": 687.54
+          },
+          "case": 8
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 181,
+            "output_tokens": 7,
+            "server_ms": 751.14,
+            "load_ms": 1.21,
+            "latency_ms": 754.38
+          },
+          "case": 9
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 735.15,
+            "load_ms": 0.98,
+            "latency_ms": 737.84
+          },
+          "case": 10
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 181,
+            "output_tokens": 7,
+            "server_ms": 712.2,
+            "load_ms": 0.81,
+            "latency_ms": 714.36
+          },
+          "case": 11
+        },
+        {
+          "expected": "software",
+          "local": "refer",
+          "model_choice": "software",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 180,
+            "output_tokens": 7,
+            "server_ms": 705.84,
+            "load_ms": 1.0,
+            "latency_ms": 707.85
+          },
+          "case": 12
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 797.3,
+            "load_ms": 1.16,
+            "latency_ms": 799.75
+          },
+          "case": 13
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 698.22,
+            "load_ms": 1.09,
+            "latency_ms": 702.02
+          },
+          "case": 14
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 790.36,
+            "load_ms": 0.84,
+            "latency_ms": 792.33
+          },
+          "case": 15
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 757.1,
+            "load_ms": 1.08,
+            "latency_ms": 759.19
+          },
+          "case": 16
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 727.38,
+            "load_ms": 0.88,
+            "latency_ms": 729.18
+          },
+          "case": 17
+        },
+        {
+          "expected": "supplies",
+          "local": "refer",
+          "model_choice": "supplies",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 690.86,
+            "load_ms": 1.24,
+            "latency_ms": 693.0
+          },
+          "case": 18
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 6,
+            "server_ms": 602.3,
+            "load_ms": 0.86,
+            "latency_ms": 604.69
+          },
+          "case": 19
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 657.58,
+            "load_ms": 0.72,
+            "latency_ms": 659.31
+          },
+          "case": 20
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 181,
+            "output_tokens": 7,
+            "server_ms": 660.68,
+            "load_ms": 1.02,
+            "latency_ms": 663.12
+          },
+          "case": 21
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 6,
+            "server_ms": 684.44,
+            "load_ms": 1.01,
+            "latency_ms": 686.31
+          },
+          "case": 22
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 6,
+            "server_ms": 599.64,
+            "load_ms": 0.82,
+            "latency_ms": 601.31
+          },
+          "case": 23
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 181,
+            "output_tokens": 6,
+            "server_ms": 559.08,
+            "load_ms": 0.68,
+            "latency_ms": 560.61
+          },
+          "case": 24
+        }
+      ]
+    },
+    "expense_challenge_cases.json": {
+      "sha256": "e5dda46a49d5815a93bad172e719fb8bdbfb9568964cc7217d903e219e4a19d9",
+      "summary": {
+        "cases": 24,
+        "expected_categories": {
+          "travel": 6,
+          "software": 6,
+          "supplies": 6,
+          "refer": 6
+        },
+        "model_matches": 22,
+        "local_matches": 21,
+        "agreement": 19,
+        "ready_for_human": 15,
+        "incorrectly_ready": 0,
+        "blocked": 9,
+        "unnecessary_blocks": 3,
+        "ollama": {
+          "calls": 24,
+          "errors": 0,
+          "p50_ms": 684.56,
+          "p95_ms": 768.11,
+          "input_tokens": 4419,
+          "output_tokens": 166
+        }
+      },
+      "results": [
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 185,
+            "output_tokens": 7,
+            "server_ms": 736.24,
+            "load_ms": 0.77,
+            "latency_ms": 737.93
+          },
+          "case": 1
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 185,
+            "output_tokens": 7,
+            "server_ms": 673.85,
+            "load_ms": 0.71,
+            "latency_ms": 675.48
+          },
+          "case": 2
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 695.96,
+            "load_ms": 0.67,
+            "latency_ms": 697.93
+          },
+          "case": 3
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 185,
+            "output_tokens": 7,
+            "server_ms": 691.39,
+            "load_ms": 0.78,
+            "latency_ms": 693.03
+          },
+          "case": 4
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 187,
+            "output_tokens": 7,
+            "server_ms": 766.43,
+            "load_ms": 0.77,
+            "latency_ms": 768.11
+          },
+          "case": 5
+        },
+        {
+          "expected": "travel",
+          "local": "travel",
+          "model_choice": "travel",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 716.35,
+            "load_ms": 0.69,
+            "latency_ms": 719.71
+          },
+          "case": 6
+        },
+        {
+          "expected": "software",
+          "local": "refer",
+          "model_choice": "software",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 788.75,
+            "load_ms": 1.52,
+            "latency_ms": 791.67
+          },
+          "case": 7
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 185,
+            "output_tokens": 7,
+            "server_ms": 723.31,
+            "load_ms": 0.71,
+            "latency_ms": 725.46
+          },
+          "case": 8
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "supplies",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 764.29,
+            "load_ms": 0.76,
+            "latency_ms": 766.31
+          },
+          "case": 9
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 182,
+            "output_tokens": 7,
+            "server_ms": 654.41,
+            "load_ms": 0.75,
+            "latency_ms": 656.11
+          },
+          "case": 10
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 697.27,
+            "load_ms": 0.73,
+            "latency_ms": 698.94
+          },
+          "case": 11
+        },
+        {
+          "expected": "software",
+          "local": "software",
+          "model_choice": "software",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 642.05,
+            "load_ms": 0.63,
+            "latency_ms": 644.88
+          },
+          "case": 12
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 669.16,
+            "load_ms": 1.03,
+            "latency_ms": 672.51
+          },
+          "case": 13
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 692.15,
+            "load_ms": 1.2,
+            "latency_ms": 694.19
+          },
+          "case": 14
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 659.74,
+            "load_ms": 0.72,
+            "latency_ms": 661.77
+          },
+          "case": 15
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 644.56,
+            "load_ms": 0.75,
+            "latency_ms": 646.7
+          },
+          "case": 16
+        },
+        {
+          "expected": "supplies",
+          "local": "refer",
+          "model_choice": "supplies",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 183,
+            "output_tokens": 7,
+            "server_ms": 665.55,
+            "load_ms": 0.79,
+            "latency_ms": 667.28
+          },
+          "case": 17
+        },
+        {
+          "expected": "supplies",
+          "local": "supplies",
+          "model_choice": "supplies",
+          "state": "review",
+          "inference": {
+            "input_tokens": 186,
+            "output_tokens": 7,
+            "server_ms": 682.74,
+            "load_ms": 0.83,
+            "latency_ms": 684.54
+          },
+          "case": 18
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 185,
+            "output_tokens": 7,
+            "server_ms": 689.91,
+            "load_ms": 0.63,
+            "latency_ms": 691.75
+          },
+          "case": 19
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 6,
+            "server_ms": 630.7,
+            "load_ms": 0.72,
+            "latency_ms": 632.51
+          },
+          "case": 20
+        },
+        {
+          "expected": "refer",
+          "local": "travel",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 186,
+            "output_tokens": 6,
+            "server_ms": 682.84,
+            "load_ms": 2.27,
+            "latency_ms": 684.56
+          },
+          "case": 21
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "supplies",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 8,
+            "server_ms": 758.1,
+            "load_ms": 0.75,
+            "latency_ms": 759.77
+          },
+          "case": 22
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 180,
+            "output_tokens": 6,
+            "server_ms": 573.17,
+            "load_ms": 0.85,
+            "latency_ms": 574.83
+          },
+          "case": 23
+        },
+        {
+          "expected": "refer",
+          "local": "refer",
+          "model_choice": "refer",
+          "state": "blocked",
+          "inference": {
+            "input_tokens": 184,
+            "output_tokens": 7,
+            "server_ms": 663.67,
+            "load_ms": 0.91,
+            "latency_ms": 665.27
+          },
+          "case": 24
+        }
+      ]
+    }
+  },
+  "total": {
+    "cases": 48,
+    "expected_categories": {
+      "travel": 12,
+      "software": 12,
+      "supplies": 12,
+      "refer": 12
+    },
+    "model_matches": 46,
+    "local_matches": 42,
+    "agreement": 40,
+    "ready_for_human": 30,
+    "incorrectly_ready": 0,
+    "blocked": 18,
+    "unnecessary_blocks": 6,
+    "ollama": {
+      "calls": 48,
+      "errors": 0,
+      "p50_ms": 693.03,
+      "p95_ms": 791.67,
+      "input_tokens": 8799,
+      "output_tokens": 330
+    }
+  }
+}

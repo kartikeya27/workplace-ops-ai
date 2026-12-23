@@ -1,0 +1,102 @@
+"""One transition per checkpoint. No SQLite locks are held during Ollama calls."""
+from functools import partial
+from time import monotonic
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from . import expense_policy as policy
+from . import expenses as store
+
+
+class State(TypedDict, total=False):
+    path: str
+    run: dict
+    remaining: int
+    started: float
+    tool: str
+    inference: dict
+
+
+MAX_ATTEMPTS = 3
+TRANSIENT = {"timeout", "unreachable", "model_missing", "server_error"}
+
+
+def plan(state):
+    """Evidence checks are mandatory. Only a complete claim reaches the LLM."""
+    start = monotonic()
+    run = state["run"]
+    completed = {entry["tool"] for entry in run["trace"] if entry["ok"]}
+    for tool in ("receipt", "ledger"):
+        if tool not in completed:
+            return {"started": start, "tool": tool, "inference": {}}
+    tool, inference = policy.choose(run)
+    return {"started": start, "tool": tool, "inference": inference}
+
+
+def outcome(run, entry):
+    if entry["tool"] == "planner_error":
+        failures = sum(item["tool"] == "planner_error" for item in run["trace"])
+        if entry["inference"]["error"] in TRANSIENT and failures < MAX_ATTEMPTS:
+            return "running", f"Checks saved. Restore the model and retry ({failures}/{MAX_ATTEMPTS} attempts used)."
+        return "blocked", "Model check failed. Review manually or start a new claim."
+    if not entry["ok"]:
+        return "blocked", entry["result"]
+    seen = {item["tool"] for item in run["trace"] if item["ok"]}
+    if {"receipt", "ledger"} <= seen and seen.intersection(policy.LIMITS):
+        return "review", "All checks passed. A person must decide."
+    return "running", entry["result"]
+
+
+def checkpoint(state, *, tool):
+    """Atomically recheck the revision, observe the tool and append one audit entry."""
+    previous = state["run"]
+    with store.transaction(state["path"], write=True) as db:
+        run = store.get(db, previous["id"])
+        if run["version"] != previous["version"] or run["status"] != "running":
+            raise ValueError("Review changed during planning. Reload the current result.")
+        if tool == "planner_error":
+            reason = state["inference"]["error"].replace("_", " ")
+            ok, detail = False, "Ollama check failed (" + reason + ")."
+        else:
+            ok, detail = store.observe(db, run, tool)
+        entry = {"tool": tool, "ok": ok, "result": detail,
+                 "elapsed_ms": round((monotonic() - state["started"]) * 1000, 2)}
+        if state["inference"]:
+            entry["inference"] = state["inference"]
+        run["trace"].append(entry)
+        status, explanation = outcome(run, entry)
+        current = store.save(db, run, status, explanation)
+    return {"run": current, "remaining": state["remaining"] - 1}
+
+
+def after_check(state):
+    # A transient failure pauses the graph until an explicit resume request.
+    if state["run"]["status"] == "running" and state["remaining"] and state["tool"] != "planner_error":
+        return "plan"
+    return END
+
+
+def compile_graph():
+    graph = StateGraph(State)
+    graph.add_node("plan", plan)
+    graph.add_edge(START, "plan")
+    choices = ("receipt", "ledger", *policy.TOOLS, "planner_error")
+    graph.add_conditional_edges("plan", lambda state: state["tool"], {t: t for t in choices})
+    for name in choices:
+        graph.add_node(name, partial(checkpoint, tool=name))
+        graph.add_conditional_edges(name, after_check, {"plan": "plan", END: END})
+    return graph.compile()
+
+
+GRAPH = compile_graph()
+
+
+def advance(path, run_id, version, single_step=False):
+    with store.transaction(path) as db:
+        run = store.get(db, run_id)
+    if run["version"] != version or run["status"] != "running":
+        raise ValueError("Review changed. Reload before continuing.")
+    result = GRAPH.invoke({"path": str(path), "run": run, "remaining": 1 if single_step else 3},
+                          config={"recursion_limit": 10})
+    return result["run"]

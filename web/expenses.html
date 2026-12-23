@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Expense review · WorkplaceOps AI</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/expenses.css">
+  <script src="/static/expenses.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <a href="/">← WorkplaceOps AI</a>
+  <header class="masthead">
+    <div><h1>Expense <span>review</span></h1>
+      <p>Check a claim, inspect the evidence and decide whether to accept it.</p></div>
+    <div class="mode">LOCAL SIMULATION<small>Fictional data only. No payments.</small></div>
+  </header>
+  <p id="message" role="alert"></p>
+  <main>
+    <div class="duo">
+      <section class="panel">
+        <span class="eyebrow">01 / CLAIM</span><h2>New expense</h2>
+        <p>Use an example or type a fictional expense in English.</p>
+        <div id="samples" aria-label="Examples">
+          <button class="secondary" data-sample="train">Train fare</button>
+          <button class="secondary" data-sample="software">Over limit</button>
+          <button class="secondary" data-sample="missing">Missing receipt</button>
+        </div>
+        <form id="claim">
+          <label for="purpose">Purchase description</label>
+          <input id="purpose" required minlength="3" maxlength="240" value="Shinkansen ticket to Tokyo">
+          <label for="vendor">Vendor</label>
+          <input id="vendor" required minlength="2" maxlength="64" value="Sample Rail">
+          <div class="two-col">
+            <div><label for="yen">Amount in JPY</label><input id="yen" type="number" min="1" max="10000000" step="1" value="6800" required></div>
+            <div><label for="receipt">Receipt reference</label><input id="receipt" maxlength="40" value="RAIL-4401"></div>
+          </div>
+          <button class="primary" id="start">Run review</button>
+          <button class="secondary" id="save" type="button">Save for later</button>
+        </form>
+        <p class="hint">Try approving a train fare, then submit the same reference again. The ledger will catch the duplicate.</p>
+      </section>
+      <section class="panel" aria-live="polite">
+        <span class="eyebrow">02 / EVIDENCE</span><h2 id="status">No review selected</h2>
+        <p id="summary">Each completed check is saved. You can reopen a claim below and resume.</p>
+        <ol id="trace"></ol>
+        <strong id="detail"></strong>
+        <div id="controls" hidden>
+          <button id="resume" class="primary">Resume checks</button>
+          <button id="one" class="secondary">One step</button>
+          <button id="cancel" class="secondary">Cancel review</button>
+          <div id="decision" class="approve-panel" hidden>
+            <label for="reviewer">Reviewer label for this simulation</label>
+            <input id="reviewer" value="Demo Reviewer" minlength="2" maxlength="50" required>
+            <button id="approve" class="primary">Approve locally</button>
+            <button id="reject" class="secondary">Reject</button>
+          </div>
+        </div>
+        <details><summary>How the checks work</summary>
+          <p>Every claim needs a receipt reference, a unique vendor and receipt pair, and a purchase within a sample limit. The limits are ¥20,000 for travel, ¥12,000 for software and ¥5,000 for supplies.</p>
+          <p>The local model classifies short English descriptions. Optional Ollama planning runs on this machine. A blocked claim needs clarification and a new review. Receipt images and payment systems are outside this demo.</p>
+        </details>
+      </section>
+    </div>
+    <section class="panel">
+      <div class="section-head"><div><span class="eyebrow">03 / HISTORY</span><h2>Recent reviews</h2></div>
+        <button id="reload" class="secondary">Refresh</button></div>
+      <div id="history"></div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

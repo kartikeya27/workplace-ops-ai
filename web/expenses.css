@@ -1,0 +1,23 @@
+.shell {max-width:1120px}
+.masthead {margin:18px 0 20px}
+#message {color:#ffc09c; overflow-wrap:anywhere}
+#message:empty {display:none}
+#samples {margin-bottom:18px}
+#samples button {font-size:12px;padding:8px 11px;border-radius:16px}
+#trace {list-style:none;padding:0;counter-reset:step}
+#trace li {padding:12px 10px 12px 40px;border-bottom:1px solid #2b4054;position:relative;counter-increment:step}
+#trace li::before {position:absolute;left:0;content:counter(step);background:#254159;color:#a7f4ef;padding:3px 8px;border-radius:50%;font-size:13px}
+#trace li.blocked::before {background:#603d29;color:#ffdfb0}
+#trace small {float:right;font-variant-numeric:tabular-nums;color:#a5b4c9}
+#trace li p,details p {margin:5px 0}
+#detail {display:block;color:#96e3d9;font-size:14px;margin:13px 0}
+#summary, #detail,#history {overflow-wrap:anywhere}
+#status[data-state="blocked"], #status[data-state="rejected"] {color:#ffc09c}
+#status[data-state="approved"] {color:#86e4b9}
+#history button {margin:6px 0;display:grid;width:100%;grid-template-columns:2fr 1fr 1fr 1fr;gap:12px;text-align:left;background:#192d43;color:#e8f2ff;align-items:center}
+#history button span:last-child {color:#8ce5e3;text-align:right}
+#history button:hover {background:#24405b}
+details {margin-top:20px}
+summary {color:#98cdd8;cursor:pointer;font-size:14px}
+button:focus-visible,a:focus-visible,input:focus-visible {outline:3px solid #f3d6a2;outline-offset:3px}
+@media(max-width:560px){#history button {grid-template-columns:1fr 1fr} #history button span:nth-child(even){text-align:right}}

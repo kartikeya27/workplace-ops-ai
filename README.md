@@ -9,10 +9,17 @@
 
 > **Safety / scope:** This repository contains fictional users, devices, tickets, and meetings. It has **no live Jamf, Intune, Okta, Microsoft Graph, Zoom, email, or service-desk integration**. All mutations are confined to a local SQLite database. AI summaries default to explainable deterministic drafting; a local language model is optional. This is not a production-ready IAM, MDM, audit, or migration system.
 
-## What I have include here
+## Expense review agent
+
+Try a simulated reimbursement from intake through human approval. The agent checks a receipt reference, searches for duplicates and selects a spending policy. SQLite checkpoints let the reviewer resume an interrupted claim. A local classifier works offline. Optional Ollama planning can choose the next read-only tool.
+
+[Run the walkthrough and reproduce the routing comparison](docs/EXPENSE_AGENT.md)
+
+## Available workflows
 
 | Workflow | What works locally | Real-world boundary |
 |---|---|---|
+| Expense review | Interactive JPY claims, local policy classification, three evidence checks and a human decision | Synthetic data, demo reviewer labels and no payments |
 | Ticket triage | Read a fictional helpdesk ticket; classify by rules; attach fictional endpoint evidence; select an on-duty engineer; create an idempotent approval proposal; write a local simulated assignment after review | No ServiceNow/Jira integration or real ticket writes |
 | AI handoff | Produce a traceable engineer handoff using rules + curated KB; optionally use locally hosted Ollama to draft from these facts | No LLM decision-making, privilege escalation, or automatic execution |
 | Compliance evidence | Normalize Mac/Windows records; map illustrative controls; export JSON snapshot + SHA-256 manifest; detect tampering | No real MDM API calls, immutability, attestation, or certified compliance |
@@ -38,7 +45,7 @@ flowchart TD
   J --> M[Local Evidence Files]
 ```
 
-The rules and device facts are the source of truth. A model can draft readable explanation but cannot approve or invoke a write operation. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+The rules and device facts are the source of truth. A model can draft ticket explanations or select read-only expense checks. Only the reviewer API can approve an expense. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Step-by-step setup (macOS, Linux)
 
@@ -93,6 +100,7 @@ The rules and device facts are the source of truth. A model can draft readable e
 
 7. Visit these addresses in a browser:
 
+   - **Expense review:** http://127.0.0.1:8000/expenses
    - **Dashboard:** http://127.0.0.1:8000
    - **Interactive API documentation:** http://127.0.0.1:8000/docs
    - **Service health:** http://127.0.0.1:8000/api/health

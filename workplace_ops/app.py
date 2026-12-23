@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .db import db_path, initialize
-from . import service, ai, onboarding
+from . import service, ai, onboarding, expenses, expense_api
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -27,9 +27,16 @@ class PrivilegeDecision(BaseModel):
 def create_app(database_path=None):
     path = Path(database_path).resolve() if database_path else db_path()
     initialize(path)
+    expenses.initialize(path)
     app = FastAPI(title='WorkplaceOps AI (fictional local demo)', version='0.1.0',
                   description='No real MDM, identity, email or calendar access. All data and actions are simulated.')
     app.mount('/static', StaticFiles(directory=ROOT/'web'), name='static')
+
+    app.include_router(expense_api.router(path))
+
+    @app.get('/expenses', include_in_schema=False)
+    def expense_review():
+        return FileResponse(ROOT/'web'/'expenses.html')
 
     @app.get('/', include_in_schema=False)
     def home():

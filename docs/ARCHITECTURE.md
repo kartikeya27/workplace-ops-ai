@@ -17,7 +17,11 @@ Reduce operational toil by improving *handoffs* before attempting production rem
 
 > The reviewer field is only a demo label. It does not authenticate the caller. Production use requires SSO, authorization and a real ticketing adapter.
 
-## AI boundary
+## Expense review
+
+The [expense agent](EXPENSE_AGENT.md) records a versioned SQLite checkpoint after each observation. Its optional local planner selects read-only tools. The application enforces policy limits and checks for duplicate claims when a reviewer approves.
+
+## Ticket AI boundary
 
 An optional on-device Ollama model can draft concise *advice*, using a small, bounded collection of known facts and a curated article. This text never controls ticket classification, access scopes, approvals or tool execution. Even with `WORKPLACE_AI_MODE=ollama`, the model can only generate a string. The tool trace makes the distinction visible.
 

@@ -17,6 +17,12 @@
     <div class="notice">All people, tickets, devices, and meeting records are fictional. Device data and actions are fictional. Optional local-only Ollama generation can be enabled; no third-party cloud API is called.</div>
     <section id="metrics" class="metrics" aria-label="Overview"></section>
     <main>
+      <section class="panel">
+        <div class="section-head"><div><span class="eyebrow">BACK OFFICE</span>
+        <h2>Expense review agent</h2><p>Screen a sample expense, inspect the evidence and record a human decision.</p></div>
+        <span class="chip">Local demo</span></div>
+        <a href="/expenses">Open expense review →</a>
+      </section>
       <section class="panel" id="ticket-panel">
         <div class="section-head"><div><span class="eyebrow">WORKFLOW 01</span><h2>Intelligent escalation triage</h2><p>Enrich a helpdesk ticket, route by on-duty expertise, then require approval.</p></div><span class="chip">Human-in-the-loop</span></div>
         <div class="two-col"><div><label for="ticket">Escalated ticket</label><select id="ticket"></select><button id="triage" class="primary">Analyze selected ticket</button><button id="ai-summary" class="secondary">Draft AI handoff</button><p class="hint">Policy rules + mock MDM evidence + a curated knowledge article. Optional local Ollama can draft a narrative; no model can approve actions.</p></div>

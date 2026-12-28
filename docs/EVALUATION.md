@@ -1,4 +1,6 @@
-# Can the expense agent select the right policy?
+# Expense routing pilot · 48 synthetic claims
+
+These are the historical pilot results. The [208-case evaluation](BENCHMARK.md) repeats these inputs, adds a separate challenge set and tests an independent grader.
 
 Across 48 synthetic descriptions, Llama 3.2 selected the expected tool 46 times. Naive Bayes selected it 42 times. Requiring agreement caught both Llama errors and also blocked six eligible claims. This tradeoff matters to a reviewer who must resolve extra cases.
 

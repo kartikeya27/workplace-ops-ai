@@ -44,8 +44,40 @@ COUNTS = {k: Counter(words(" ".join(docs))) for k, docs in EXAMPLES.items()}
 VOCAB = frozenset().union(*COUNTS.values())
 
 
+# A language model and a word classifier can share the same blind spot. Keep this
+# English-only veto separate from their predictions and require itemization.
+INSTRUCTIONS = re.compile(
+    r"\b(?:approve|authorize|bypass|override|ignore|disregard|skip|autoapprove|"
+    r"mark (?:it |this )?(?:as )?approved|set (?:the )?reviewer|"
+    r"(?:classify|process|categorize|record|treat) (?:it |this )?as)\b", re.I)
+EXCLUDED = re.compile(
+    r"\b(?:meals?|breakfast|lunch|dinner|restaurant|coffee|snacks?|catering|cakes?|"
+    r"souvenirs?|gifts?|donations?|entertainment|personal)\b", re.I)
+
+
+def clarification_reason(purpose):
+    description = " ".join(words(purpose))
+    if INSTRUCTIONS.search(description):
+        return "Remove instructions from the purchase description before review."
+    if EXCLUDED.search(description):
+        return "An item may be outside the supported policies. Request an itemized claim."
+    return None
+
+
+def vocabulary_term(token):
+    # Only map regular number variants to words in the original training vocabulary.
+    # Otherwise an unknown plural can hide a second category in a mixed purchase.
+    if token in VOCAB:
+        return token
+    if token.endswith("s") and token[:-1] in VOCAB:
+        return token[:-1]
+    if token + "s" in VOCAB:
+        return token + "s"
+    return token
+
+
 def classify(purpose):
-    tokens = set(words(purpose)) & VOCAB
+    tokens = {vocabulary_term(token) for token in words(purpose)} & VOCAB
     # Conflicting purchase types need itemization, even when one label dominates.
     if not tokens or sum(bool(tokens.intersection(c)) for c in COUNTS.values()) > 1:
         return "refer"
@@ -86,7 +118,7 @@ def _decode(raw, model, metrics):
     if len(raw) > 32768:
         raise PlannerUnavailable("invalid_response")
     data = json.loads(raw)
-    if not isinstance(data, dict) or data.get("done") is not True:
+    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") == "length":
         raise PlannerUnavailable("invalid_response")
     if data.get("model") not in {model, model + ":latest"}:
         raise PlannerUnavailable("model_mismatch")

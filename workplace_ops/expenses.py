@@ -90,6 +90,9 @@ def observe(db, run, tool):
         return True, "No matching approval in the local ledger."
     if tool == "refer":
         return False, "Unclear category. Ask a reviewer to clarify the expense."
+    reason = policy.clarification_reason(run["purpose"])
+    if reason:
+        return False, reason
     if tool not in policy.LIMITS or tool != policy.classify(run["purpose"]):
         return False, "Policy selection is ambiguous or disagrees with local classification."
     limit = policy.LIMITS[tool]
@@ -117,7 +120,15 @@ def decide(path, run_id, version, action, reviewer):
                 raise ValueError("This review is already closed")
         elif run["status"] != "review":
             raise ValueError("Only a fully checked expense can be decided")
-        if action == "approve" and duplicate(db, run):
-            return save(db, run, "blocked", "Another review already approved this receipt.")
+        # The spending policy may have changed since the saved review.
+        if action == "approve":
+            selected = run["trace"][-1]["tool"] if run["trace"] else None
+            if selected not in policy.LIMITS:
+                return save(db, run, "blocked", "A spending policy check is required.")
+            ok, detail = observe(db, run, selected)
+            if not ok:
+                return save(db, run, "blocked", detail)
+            if duplicate(db, run):
+                return save(db, run, "blocked", "Another review already approved this receipt.")
         return save(db, run, target, "Local record " + target + ". No payment issued.",
                     actor=reviewer, reviewer=reviewer)

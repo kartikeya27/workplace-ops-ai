@@ -23,7 +23,7 @@ The [expense agent](EXPENSE_AGENT.md) uses a compiled LangGraph state graph. The
 
 Model calls run outside the write transaction. When the response arrives, the graph verifies that the saved revision is still current before it persists the result. A cancelled run cannot be reopened by a delayed response. An outage pauses work until the reviewer explicitly retries. A reviewer decision rechecks the ledger under a write lock. A partial unique index on approved vendor and reference pairs prevents a second approval.
 
-The metrics endpoint summarizes stored traces without exposing vendor names or purchase text. See the [live measurements and failure drill](EVALUATION.md) for timing and scope.
+The metrics endpoint summarizes stored traces without exposing vendor names or purchase text. The [offline evaluation](BENCHMARK.md) replays recorded tool responses through this graph in an isolated ledger. It measures wrong eligibility and extra holds separately. A second local model scores tool choice only in the benchmark. It cannot change a decision. See the [recovery drill](EVALUATION.md#recovery-test) for the original failure trace.
 
 ## Ticket AI boundary
 

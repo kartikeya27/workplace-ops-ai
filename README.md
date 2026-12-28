@@ -13,11 +13,13 @@ All people, purchases and tickets are fictional. All writes stay in the local de
 
 A train fare goes through a receipt check, a duplicate search and a spending policy. Llama 3.2 chooses a read-only policy tool through Ollama. LangGraph routes the check, SQLite saves its outcome and a reviewer makes the decision. Submitting the same receipt again stops the second claim before another model call.
 
-[Watch the captioned recording](docs/media/expense-review.mp4?raw=true) · [Run locally](docs/EXPENSE_AGENT.md) · [Inspect the 48-case evaluation](docs/EVALUATION.md)
+[Watch the captioned recording](docs/media/expense-review.mp4?raw=true) · [Run locally](docs/EXPENSE_AGENT.md) · [Inspect the 208-case evaluation](docs/BENCHMARK.md)
 
 [![Preview of the recorded expense workflow](docs/media/expense-review.webp)](docs/media/expense-review.mp4?raw=true)
 
-The live model matched **46 of 48** expected routes on synthetic inputs. Requiring agreement with the local classifier caught both wrong choices and held six valid claims for clarification. The [recovery test](docs/evidence/recovery.json) shows how an interrupted check resumed after a service restart.
+The live model selected the expected tool for **190 of 208 synthetic claims**. Three descriptions containing instructions got past both selectors in the original run. After a policy change, all three stopped in [fresh live API tests](docs/evidence/expense-recheck.json). The updated workflow held 38 valid claims for clarification. The [evaluation](docs/BENCHMARK.md) explains the tradeoff and measures a second model against deliberately wrong answers.
+
+To inspect the results without downloading a model, activate the project environment and run `python -m benchmarks.expenses --html`. Open `artifacts/expense-report.html` and select **Changed decisions**. The separate [recovery trace](docs/evidence/recovery.json) shows how an interrupted check resumes after restart.
 
 ## Available workflows
 

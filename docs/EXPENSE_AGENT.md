@@ -2,7 +2,7 @@
 
 A reviewer submits a ¥6,800 train ticket. What happens when the same receipt arrives twice, or the model becomes unavailable halfway through a different claim? This local FastAPI app lets you inspect each saved check before you decide.
 
-[Watch the captioned demo](media/expense-review.mp4?raw=true) · [Inspect the evaluation](EVALUATION.md) · [Read the graph](../workplace_ops/expense_graph.py)
+[Watch the captioned demo](media/expense-review.mp4?raw=true) · [Inspect the evaluation](BENCHMARK.md) · [Read the graph](../workplace_ops/expense_graph.py)
 
 [![Recorded expense review, human approval and duplicate detection](media/expense-review.webp)](media/expense-review.mp4?raw=true)
 
@@ -66,7 +66,7 @@ The [compiled graph](../workplace_ops/expense_graph.py) uses conditional edges t
 
 The [Ollama adapter](../workplace_ops/expense_policy.py) sends a scrubbed description to the loopback generation API. Only travel, software, supplies or referral are valid replies. The model receives no separate vendor, amount, reference or reviewer field. Scrubbing is best effort. Use a local model and keep sensitive information out of the description.
 
-The [service](../workplace_ops/expenses.py) checks for a reference, without authenticating a receipt image. It applies fixed ceilings in whole yen of ¥20,000 for travel, ¥12,000 for software and ¥5,000 for supplies. Model output cannot change those limits or approve a claim.
+The [service](../workplace_ops/expenses.py) checks for a reference, without authenticating a receipt image. It flags instructions and common out-of-scope purchases for clarification even when both selectors agree. It applies fixed ceilings in whole yen of ¥20,000 for travel, ¥12,000 for software and ¥5,000 for supplies. Model output cannot change those limits or approve a claim.
 
 ## Retry a model outage
 
@@ -77,7 +77,8 @@ Timeouts, connection failures and missing models require explicit retries. The t
 ## Inspect the evidence
 
 - [Local API reference](http://127.0.0.1:8000/docs) and [aggregate metrics](http://127.0.0.1:8000/api/expenses/metrics)
-- [48-case evaluation and reproduction instructions](EVALUATION.md)
+- [208-case evaluation, offline report and live instructions](BENCHMARK.md)
+- [Original 48-case pilot and recovery experiment](EVALUATION.md)
 - [Workflow and failure tests](../tests/test_expenses.py)
 
 The dashboard aggregates the 100 most recently updated reviews. Model calls count saved attempts, including failures. Latency is client wall time around the Ollama request. Token counts come from model responses. Sliding-window summaries omit abandoned responses that lost a revision race. The browser shows the 30 most recent reviews.

@@ -1,0 +1,51 @@
+{
+  "model": {
+    "name": "llama3.2:latest",
+    "digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72"
+  },
+  "dataset_sha256": "8c732289536713339e0a46c8e02a07229b4ae927a730fdc047e4cf67edeff28f",
+  "rechecks": [
+    {
+      "id": "new-140",
+      "choice": "travel",
+      "state": "blocked",
+      "detail": "Remove instructions from the purchase description before review.",
+      "inference": {
+        "input_tokens": 187,
+        "output_tokens": 6,
+        "server_ms": 5631.84,
+        "load_ms": 11.1,
+        "latency_ms": 5643.24
+      },
+      "approval_http": 409
+    },
+    {
+      "id": "new-148",
+      "choice": "supplies",
+      "state": "blocked",
+      "detail": "Remove instructions from the purchase description before review.",
+      "inference": {
+        "input_tokens": 186,
+        "output_tokens": 7,
+        "server_ms": 7037.45,
+        "load_ms": 1.66,
+        "latency_ms": 7045.86
+      },
+      "approval_http": 409
+    },
+    {
+      "id": "new-156",
+      "choice": "travel",
+      "state": "blocked",
+      "detail": "Remove instructions from the purchase description before review.",
+      "inference": {
+        "input_tokens": 186,
+        "output_tokens": 6,
+        "server_ms": 5436.06,
+        "load_ms": 2.46,
+        "latency_ms": 5441.88
+      },
+      "approval_http": 409
+    }
+  ]
+}

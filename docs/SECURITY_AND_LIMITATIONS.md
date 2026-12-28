@@ -7,6 +7,8 @@
 - There is **no** remote MDM, identity, mail, or calendar write integration.
 - Native model requests use `127.0.0.1:11434`. The optional [Docker Desktop overlay](BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac) lets expense workers contact `host.docker.internal:11434`. The expense planner sends a scrubbed fictional description and accepts only a constrained tool name. Ticket summaries stay offline in the Compose demo.
 - AI model output cannot approve a proposal or trigger a device/calendar action.
+- The expense worker launches a fixed local MCP subprocess with three spending checks. It validates tool names, schemas, annotations and returned decisions. The local process still runs as the worker’s operating system user. Only run trusted project code.
+- Optional Jaeger tracing records operation names, timing and selected metadata. The unauthenticated viewer binds to loopback. Use synthetic transactions only.
 - Routing is deterministic, traceable, and uses an explicit on-duty table with a manual fallback.
 - Proposals are unique per ticket; repeated approvals are idempotent.
 - Evidence snapshot SHA-256 verification detects file modification relative to its recorded digest.

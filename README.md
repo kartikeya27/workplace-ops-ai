@@ -5,32 +5,36 @@
 
 WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI server. A reviewer can inspect each decision, pause a claim and recover its saved checks after a restart.
 
-**Python 3.11+ · FastAPI · SQLite · HTML/CSS/JavaScript · LangGraph · Ollama · pytest · Docker · GitHub Actions**
+**Python · FastAPI · LangGraph · Ollama · MCP · PostgreSQL · Redis · OpenTelemetry · Docker**
 
-All people, purchases and tickets are fictional. All writes stay in the local demo. There are no connections to payment, identity, device or mail systems. Use demo data only.
+## Who can approve a ¥6,800 train fare?
 
-## One receipt, two claims
+A worker checks the receipt reference and searches for a duplicate. Llama 3.2 proposes the travel policy. If the local classifier agrees, the worker calls a read-only MCP tool to check the amount. Only a person can approve the claim. The review page links the decision to its saved evidence and a Jaeger trace.
 
-A train fare goes through a receipt check, a duplicate search and a spending policy. Llama 3.2 chooses a read-only policy tool through Ollama. LangGraph routes the check, SQLite saves its outcome and a reviewer makes the decision. Submitting the same receipt again stops the second claim before another model call.
+[Watch the one-minute walkthrough](docs/media/worker-review.mp4?raw=true) · [Run the worker demo](docs/BACKGROUND_REVIEWS.md) · [Explore the evaluation](docs/BENCHMARK.md)
 
-[Watch the captioned recording](docs/media/expense-review.mp4?raw=true) · [Run locally](docs/EXPENSE_AGENT.md) · [Inspect the 208-case evaluation](docs/BENCHMARK.md)
+[![Watch the train fare, software limit and missing receipt checks](docs/media/worker-review.webp)](docs/media/worker-review.mp4?raw=true)
 
-[![Preview of the recorded expense workflow](docs/media/expense-review.webp)](docs/media/expense-review.mp4?raw=true)
+The recording follows three fictional purchases through two workers. The train fare reaches a reviewer. A ¥13,000 subscription exceeds the software limit by ¥1,000. A missing receipt stops the third claim before inference. The dashboard shows two model calls. All data stays in the local demo. No payments, device changes or external messages are possible.
 
-The live model selected the expected tool for **190 of 208 synthetic claims**. Three descriptions containing instructions got past both selectors in the original run. After a policy change, all three stopped in [fresh live API tests](docs/evidence/expense-recheck.json). The updated workflow held 38 valid claims for clarification. The [evaluation](docs/BENCHMARK.md) explains the tradeoff and measures a second model against deliberately wrong answers.
+### Run the recorded workflow
 
-To inspect the results without downloading a model, activate the project environment and run `python -m benchmarks.expenses --html`. Open `artifacts/expense-report.html` and select **Changed decisions**. The separate [recovery trace](docs/evidence/recovery.json) shows how an interrupted check resumes after restart.
-
-## Background workers
-
-[Run the PostgreSQL and Redis demo](docs/BACKGROUND_REVIEWS.md) on port 8010. Queue a claim, stop a worker and inspect the saved steps after recovery. The API stores the claim before acknowledging it. Workers retry transient failures and discard late responses after cancellation. The API rechecks policy before any human approval. The original SQLite walkthrough stays available on port 8000.
+On a Mac with Docker Desktop, Ollama, `llama3.2` and the [Python environment](#step-by-step-setup-macos-linux) ready, run the following from the project directory.
 
 ```bash
-docker compose -f compose.expenses.yaml up -d --build --scale worker=2 --wait
-python -m scripts.check_workers
+python -m scripts.live_workers start --trace
+open http://127.0.0.1:8010/expenses
 ```
 
-On a Mac with Ollama and Llama 3.2 installed, [switch the workers to live inference](docs/BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac) with `python -m scripts.live_workers start`. The helper verifies the model before switching, then checks three fictional claims. Inspect the [saved traces from a local model run](docs/evidence/worker-ollama.json) to see how a fourth claim resumed after an Ollama outage.
+Under **Recent reviews**, open the fare and choose **Open trace**. Expand `mcp.call` in Jaeger to inspect `check_travel`. The [worker guide](docs/BACKGROUND_REVIEWS.md) covers the offline alternative, retries, cancellation and shutdown. The [outage drill](docs/evidence/worker-ollama.json) shows a worker resuming after Ollama restarts.
+
+### What changed after measuring the errors?
+
+On 208 synthetic descriptions, Llama selected the expected route 190 times. After reviewing unnecessary holds, I expanded the local classifier’s vocabulary and replayed the same model choices. Extra holds fell from **38 to 11**. All **52** claims requiring clarification still stopped. The offline classifier alone held **9** valid claims, so it remains the default. The [evaluation](docs/BENCHMARK.md) also covers a separate [24-claim live check](docs/evidence/worker-checks.json) and a second model that missed 10 of 16 deliberately incorrect proposals.
+
+Run `python -m benchmarks.expenses --html` and open `artifacts/expense-report.html` to inspect individual decisions without a model download. **Extra holds** filters the remaining misses.
+
+The [original SQLite walkthrough](docs/EXPENSE_AGENT.md) runs on port 8000 with a separate history. [Watch a duplicate receipt stop before a second model call](docs/media/expense-review.mp4?raw=true).
 
 ## Available workflows
 

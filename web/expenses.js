@@ -88,7 +88,8 @@ function display(run) {
   el('usage').hidden = !inference || inference.output_tokens === undefined;
   if (!el('usage').hidden) {
     el('usage').textContent = 'Ollama · ' + (inference.input_tokens ?? '—') + ' input tokens · ' +
-      inference.output_tokens + ' output tokens · ' + millis(inference.latency_ms);
+      inference.output_tokens + ' output tokens · ' + millis(inference.latency_ms) +
+      (inference.model_digest ? ' · Model ' + inference.model_digest.slice(0, 12) : '');
   }
   const reasonShown = run.trace.at(-1)?.result === run.detail;
   el('detail').textContent = reasonShown ? '' : run.detail + (run.reviewer ? ' By ' + run.reviewer : '');
@@ -185,7 +186,7 @@ fetch('/api/ai/config').then(r => r.json()).then(info => {
     el('engine').textContent = 'PostgreSQL · Redis';
     el('start').textContent = 'Queue review';
   }
-  el('mode').textContent = info.mode === 'ollama-local' ?
-    'Ollama · ' + info.model : 'Offline · Naive Bayes';
+  el('mode').textContent = info.expense_mode === 'ollama-local' ?
+    'Ollama · ' + info.expense_model : 'Offline · Naive Bayes';
 }).catch(() => { el('mode').textContent = 'Configuration unavailable'; });
 el('reload').click();

@@ -1,5 +1,6 @@
 """PostgreSQL is authoritative for review state, scheduling and audit history."""
 from collections import Counter
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,6 +8,16 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .. import ai, expense_metrics, expenses
+
+
+def use_expense_llm():
+    # The Docker overlay changes only expense routing. Ticket summaries stay offline.
+    mode = os.getenv("WORKPLACE_EXPENSE_MODE")
+    if mode is None:
+        return ai.mode() == "ollama-local"
+    if mode not in {"ollama", "deterministic"}:
+        raise ValueError("Choose ollama or deterministic for WORKPLACE_EXPENSE_MODE.")
+    return mode == "ollama"
 
 
 def public(row):
@@ -44,7 +55,7 @@ class Ledger:
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
 
     def submit(self, key, claim, draft=False):
-        use_llm = ai.mode() == "ollama-local"
+        use_llm = use_expense_llm()
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         with self.connect() as db:
             row = db.execute("""

@@ -14,7 +14,16 @@ def request(suffix="", body=None):
         return json.load(response)
 
 
-def check(purpose, yen, expected):
+def wait_for_checks(run, timeout=35):
+    path = "/" + run["id"]
+    deadline = time.monotonic() + timeout
+    while run["status"] == "running" and time.monotonic() < deadline:
+        time.sleep(.3)
+        run = request(path)
+    return run
+
+
+def check(purpose, yen, expected, *, timeout=35):
     key = str(uuid4())
     claim = dict(request_id=key, vendor="SAMPLE", purpose=purpose, yen=yen, receipt=key)
     run = request(body=claim)
@@ -23,10 +32,11 @@ def check(purpose, yen, expected):
     if request(body=claim)["id"] != run["id"]:
         raise SystemExit("Replay returned another claim")
     path = "/" + run["id"]
-    deadline = time.monotonic() + 35
-    while run["status"] == "running" and time.monotonic() < deadline:
-        time.sleep(.3)
-        run = request(path)
+    run = wait_for_checks(run, timeout)
+    for step in run["trace"]:
+        error = step.get("inference", {}).get("error")
+        if error:
+            raise SystemExit(f"{purpose} encountered a planner error ({error}). Check the worker logs.")
     if run["status"] != expected:
         raise SystemExit(f"Expected {expected}, received {run['status']} ({run['job']})")
     steps = [item["tool"] for item in run["trace"]]
@@ -34,10 +44,16 @@ def check(purpose, yen, expected):
     if (steps[:2] != ["receipt", "ledger"] or len(steps) != 3
             or sum(row["action"] == "submitted" for row in events) != 1):
         raise SystemExit("Unexpected or repeated checks")
-    print(f"PASS  {purpose}  {run['status']}  {steps}  attempts={run['attempts']}")
+    return run
+
+
+def smoke():
+    for purpose, yen, expected in (("Train fare", 6800, "review"), ("Software subscription", 13000, "blocked")):
+        run = check(purpose, yen, expected)
+        steps = [item["tool"] for item in run["trace"]]
+        print(f"PASS  {purpose}  {run['status']}  {steps}  attempts={run['attempts']}")
 
 
 if __name__ == "__main__":
-    check("Train fare", 6800, "review")
-    check("Software subscription", 13000, "blocked")
+    smoke()
     print("PASS  Request replay reused each claim. No approvals or payments.")

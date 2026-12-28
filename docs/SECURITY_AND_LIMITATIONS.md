@@ -5,7 +5,7 @@
 - Fully fictional test data (`@example.test` mailboxes); no cloud permissions or production secrets needed.
 - Application is started on `127.0.0.1:8000` by the native Python command. Docker publishes only to host loopback.
 - There is **no** remote MDM, identity, mail, or calendar write integration.
-- The optional LLM endpoint is hard-coded to `127.0.0.1:11434` and generates a string only.
+- Native model requests use `127.0.0.1:11434`. The optional [Docker Desktop overlay](BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac) lets expense workers contact `host.docker.internal:11434`. The expense planner sends a scrubbed fictional description and accepts only a constrained tool name. Ticket summaries stay offline in the Compose demo.
 - AI model output cannot approve a proposal or trigger a device/calendar action.
 - Routing is deterministic, traceable, and uses an explicit on-duty table with a manual fallback.
 - Proposals are unique per ticket; repeated approvals are idempotent.
@@ -18,9 +18,9 @@
 - Authentication, SSO, actual approvals bound to identities, RBAC or authorization controls.
 - Proper data classification and strong PII redaction; the regex scrubber is **only best-effort**.
 - HTTPS, CSRF defenses, a hardened reverse proxy, network segmentation, abuse limits or a secrets manager.
-- Durable job queue, distributed locking, real idempotency across a third-party service, production alerts, metrics, SLOs or high availability.
+- Third-party delivery guarantees, production alerts, service objectives or high availability. The optional expense queue and metrics cover this local simulation only.
 - Production-grade compliance reporting, immutable object storage, cryptographic signatures, third-party evidence attestation, approved frameworks or legal audit sufficiency.
-- LLM robustness evaluations, trust-policy enforcement for arbitrary real tickets, prompt-injection hardening or guaranteed factual summaries.
+- Robustness guarantees for arbitrary real inputs, production prompt-injection defenses or guaranteed factual summaries. The [routing evaluation](BENCHMARK.md) uses synthetic claims.
 - Real Microsoft Graph, Jamf, Intune, Okta, Zoom, Duo or service desk adapters.
 - Real email, endpoint policy, calendar, meeting or identity modifications.
 

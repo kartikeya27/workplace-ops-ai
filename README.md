@@ -30,6 +30,8 @@ docker compose -f compose.expenses.yaml up -d --build --scale worker=2 --wait
 python -m scripts.check_workers
 ```
 
+On a Mac with Ollama and Llama 3.2 installed, [switch the workers to live inference](docs/BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac) with `python -m scripts.live_workers start`. The helper verifies the model before switching, then checks three fictional claims. Inspect the [saved traces from a local model run](docs/evidence/worker-ollama.json) to see how a fourth claim resumed after an Ollama outage.
+
 ## Available workflows
 
 | Workflow | What works locally | Real-world boundary |

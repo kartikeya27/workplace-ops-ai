@@ -36,7 +36,7 @@ def create_app(database_path=None, *, expense_dsn=None):
         if not expense_dsn.strip():
             raise ValueError("Set WORKPLACE_PG_DSN to a PostgreSQL connection string.")
         from .durable import api as background_api
-        from .durable.ledger import Ledger
+        from .durable.ledger import Ledger, use_expense_llm
         ledger = Ledger(expense_dsn)
         ledger.initialize()
         app.include_router(background_api.router(ledger))
@@ -58,9 +58,12 @@ def create_app(database_path=None, *, expense_dsn=None):
 
     @app.get('/api/ai/config')
     def ai_config():
+        live = use_expense_llm() if expense_dsn is not None else ai.mode() == "ollama-local"
         return {'mode': ai.mode(), 'model': ai.model_name() if ai.mode() == 'ollama-local' else 'naive-bayes',
                 'external_model_api_used': False, 'approval_required': True,
-                'expense_backend': 'postgres' if expense_dsn is not None else 'sqlite'}
+                'expense_backend': 'postgres' if expense_dsn is not None else 'sqlite',
+                'expense_mode': 'ollama-local' if live else 'deterministic',
+                'expense_model': ai.model_name() if live else 'naive-bayes'}
 
     @app.post('/api/tickets/{ticket_id}/ai-summary')
     def ai_summary(ticket_id: str):

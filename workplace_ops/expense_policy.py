@@ -6,7 +6,8 @@ import re
 from collections import Counter
 from http.client import HTTPConnection, HTTPException
 
-from . import ai
+from . import ai, expense_ollama
+from .expense_ollama import PlannerUnavailable
 
 # Fictional limits in whole yen. Examples are deliberately separate from the evaluation set.
 LIMITS = {"travel": 20000, "software": 12000, "supplies": 5000}
@@ -110,10 +111,6 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tool"],
           "properties": {"tool": {"type": "string", "enum": list(TOOLS)}}}
 
 
-class PlannerUnavailable(Exception):
-    """Only bounded error codes reach the trace. Never persist untrusted output."""
-
-
 def _decode(raw, model, metrics):
     if len(raw) > 32768:
         raise PlannerUnavailable("invalid_response")
@@ -127,13 +124,15 @@ def _decode(raw, model, metrics):
         value = data.get(key)
         if type(value) is int and 0 <= value < 2**63:
             metrics[label] = round(value / 1e6, 2) if label.endswith("_ms") else value
+    if data.get("remote_host") or data.get("remote_model"):
+        raise PlannerUnavailable("local_model_required")
     reply = json.loads(data["response"])
     if not isinstance(reply, dict) or set(reply) != {"tool"} or reply["tool"] not in TOOLS:
         raise PlannerUnavailable("invalid_tool")
     return reply["tool"]
 
 
-def ask_ollama(model, purpose, metrics):
+def ask_ollama(model, purpose, metrics, *, timeout=30):
     """Send only a sanitized purpose to the local server. Never send expense IDs or money."""
     if "cloud" in model.lower():
         raise PlannerUnavailable("local_model_required")
@@ -142,8 +141,12 @@ def ask_ollama(model, purpose, metrics):
             "stream": False, "format": SCHEMA,
             "options": {"temperature": 0, "seed": 42, "num_predict": 36, "num_ctx": 2048}}
     started = monotonic()
-    conn = HTTPConnection("127.0.0.1", 11434, timeout=30)
+    host = expense_ollama.destination()
+    desktop = host == expense_ollama.DESTINATIONS["desktop"]
+    conn = HTTPConnection(host, expense_ollama.PORT, timeout=timeout)
     try:
+        if desktop:
+            metrics["model_digest"] = expense_ollama.model_digest(model)
         conn.request("POST", "/api/generate", json.dumps(body),
                      {"Content-Type": "application/json"})
         response = conn.getresponse()
@@ -151,7 +154,10 @@ def ask_ollama(model, purpose, metrics):
             raise PlannerUnavailable("model_missing")
         if response.status != 200:
             raise PlannerUnavailable("server_error")
-        return _decode(response.read(32769), model, metrics)
+        tool = _decode(response.read(32769), model, metrics)
+        if desktop:
+            expense_ollama.require_generation(metrics)
+        return tool
     except TimeoutError as exc:
         raise PlannerUnavailable("timeout") from exc
     except (OSError, HTTPException) as exc:

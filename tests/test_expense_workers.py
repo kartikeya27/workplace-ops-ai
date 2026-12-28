@@ -29,6 +29,7 @@ from workplace_ops.durable.worker import Worker
 @pytest.fixture
 def stack(monkeypatch):
     monkeypatch.setenv("WORKPLACE_AI_MODE", "deterministic")
+    monkeypatch.delenv("WORKPLACE_EXPENSE_MODE", raising=False)
     key = "test_expense_" + uuid4().hex
     with psycopg.connect(DSN) as conn:
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(key)))
@@ -46,6 +47,25 @@ def stack(monkeypatch):
 
 def claim(**changes):
     return dict(dict(vendor="DEMO", receipt="T1", purpose="Train fare", yen=1000), **changes)
+
+
+def test_expense_switch_preserves_saved_planner_and_offline_ticket_mode(stack, tmp_path, monkeypatch):
+    db, _ = stack
+    monkeypatch.setenv("WORKPLACE_OLLAMA_MODEL", "llama3.2")
+    monkeypatch.setenv("WORKPLACE_EXPENSE_MODE", "ollama")
+    with TestClient(create_app(tmp_path / "tickets.db", expense_dsn=db._dsn)) as api:
+        config = api.get("/api/ai/config").json()
+        assert config["mode"] == "deterministic" and config["model"] == "naive-bayes"
+        assert config["expense_mode"] == "ollama-local" and config["expense_model"] == "llama3.2"
+        payload = dict(request_id=str(uuid4()), **claim())
+        path = "/api/expenses?draft=true"
+        saved = api.post(path, json=payload).json()
+        assert saved["planner"] == "ollama" and saved["model"] == "llama3.2"
+        monkeypatch.delenv("WORKPLACE_EXPENSE_MODE")
+        assert api.get("/api/ai/config").json()["expense_mode"] == "deterministic"
+        offline = api.post(path, json=dict(payload, request_id=str(uuid4()))).json()
+        assert offline["planner"] == "local" and offline["model"] == "naive-bayes"
+        assert api.post(path, json=payload).json() == saved
 
 
 def test_http_submit_replay_draft_and_audit(stack, tmp_path):

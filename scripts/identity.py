@@ -20,7 +20,7 @@ def credentials(create=False):
     if create and not ACCOUNTS.exists():
         ACCOUNTS.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         passwords = {name: secrets.token_urlsafe(18) for name in USERS}
-        with ACCOUNTS.open("x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+        with open(ACCOUNTS, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
             json.dump(passwords, file)
     if not ACCOUNTS.is_file():
         raise SystemExit("Start the identity demo first.")

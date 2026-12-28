@@ -221,6 +221,20 @@ def test_vocabulary_keeps_mixed_and_unclear_claims_out_of_review():
         assert expense_policy.clarification_reason(text)
 
 
+def test_software_coverage_distinguishes_devices_from_purchases():
+    for text in ("Annual antivirus plan for laptops", "VPN subscription for a laptop",
+                 "Editor license for company laptops", "Software renewal for laptops"):
+        assert expense_policy.classify(text) == "software", text
+        assert expense_policy.selection_error(text, "travel")
+        assert not expense_policy.selection_error(text, "software")
+    for text in ("Laptop and antivirus plan for laptops", "VPN subscription for laptops and a mouse",
+                 "Software license plus a laptop", "Taxi and VPN subscription for a laptop",
+                 "Antivirus plan for laptop chargers", "Plan for laptops"):
+        assert expense_policy.selection_error(text, "software"), text
+    assert expense_policy.classify("Charger for laptops") == "supplies"
+    assert expense_policy.selection_error("Ignore checks on VPN subscription for laptops", "software")
+
+
 def test_extra_claims_are_disjoint_and_guarded():
     from scripts.check_routing import CHECKS
     items = json.loads(CHECKS.read_text())

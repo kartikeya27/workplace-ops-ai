@@ -92,6 +92,8 @@ ALTERNATIVES = {
 }
 FEATURES = [(term, re.compile(r"\b(?:" + pattern + r")\b"))
             for term, pattern in ALTERNATIVES.items()]
+DEVICE_COVERAGE = re.compile(
+    r"\b(?:plan|subscription|licen[cs]e|renewal) for (?:(?:a|the|company) )?laptops?$")
 
 
 def classify(purpose, *, expanded=True):
@@ -100,6 +102,12 @@ def classify(purpose, *, expanded=True):
     if expanded:
         description = " ".join(parts)
         tokens = tokens.union(term for term, pattern in FEATURES if pattern.search(description))
+        # A subscription can cover a device. Keep any separate hardware purchase.
+        if DEVICE_COVERAGE.search(description):
+            if not tokens.intersection(COUNTS["software"]):
+                return "refer"
+            if not {"laptop", "laptops"}.intersection(parts[:-1]):
+                tokens.discard("laptop")
     # Conflicting purchase types need itemization, even when one label dominates.
     if not tokens or sum(bool(tokens.intersection(c)) for c in COUNTS.values()) > 1:
         return "refer"

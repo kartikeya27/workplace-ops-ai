@@ -65,3 +65,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f3d6
 #trace li.blocked strong{color:var(--amber)}
 #trace li.blocked p{color:#f2d9c4}
 #decision{border-top:1px solid var(--line);padding-top:12px}
+#queue{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px 13px;margin:12px 0;border:1px solid #315565;border-radius:9px;background:#0c1b2a;font-size:13px;color:var(--muted)}
+#job-status{color:var(--aqua)}
+#events{margin-left:auto;color:var(--aqua);font-size:12px}
+#workload{margin-top:9px}

@@ -1,4 +1,5 @@
 """FastAPI application factory for a safe, local, fictional demonstration."""
+import os
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Header
@@ -24,15 +25,24 @@ class PrivilegeDecision(BaseModel):
     reviewer: str = Field(min_length=2, max_length=80, pattern=r'^[a-zA-Z0-9 ._()-]+$')
     decision: Literal['approve', 'deny']
 
-def create_app(database_path=None):
+def create_app(database_path=None, *, expense_dsn=None):
     path = Path(database_path).resolve() if database_path else db_path()
     initialize(path)
-    expenses.initialize(path)
     app = FastAPI(title='WorkplaceOps AI (fictional local demo)', version='0.1.0',
                   description='No real MDM, identity, email or calendar access. All data and actions are simulated.')
     app.mount('/static', StaticFiles(directory=ROOT/'web'), name='static')
 
-    app.include_router(expense_api.router(path))
+    if expense_dsn is not None:
+        if not expense_dsn.strip():
+            raise ValueError("Set WORKPLACE_PG_DSN to a PostgreSQL connection string.")
+        from .durable import api as background_api
+        from .durable.ledger import Ledger
+        ledger = Ledger(expense_dsn)
+        ledger.initialize()
+        app.include_router(background_api.router(ledger))
+    else:
+        expenses.initialize(path)
+        app.include_router(expense_api.router(path))
 
     @app.get('/expenses', include_in_schema=False)
     def expense_review():
@@ -49,7 +59,8 @@ def create_app(database_path=None):
     @app.get('/api/ai/config')
     def ai_config():
         return {'mode': ai.mode(), 'model': ai.model_name() if ai.mode() == 'ollama-local' else 'naive-bayes',
-                'external_model_api_used': False, 'approval_required': True}
+                'external_model_api_used': False, 'approval_required': True,
+                'expense_backend': 'postgres' if expense_dsn is not None else 'sqlite'}
 
     @app.post('/api/tickets/{ticket_id}/ai-summary')
     def ai_summary(ticket_id: str):
@@ -192,4 +203,4 @@ def create_app(database_path=None):
 
     return app
 
-app = create_app()
+app = create_app(expense_dsn=os.getenv('WORKPLACE_PG_DSN'))

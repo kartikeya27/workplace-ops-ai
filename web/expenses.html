@@ -21,7 +21,7 @@
   <header class="masthead">
     <div><h1>Expense <span>review</span></h1>
       <p>Check a claim and inspect the evidence before making a decision.</p></div>
-    <div class="runtime"><span>LangGraph</span><strong id="mode">Reading configuration…</strong></div>
+    <div class="runtime"><span id="engine">LangGraph</span><strong id="mode">Reading configuration…</strong></div>
   </header>
   <p id="message" role="alert"></p>
   <main>
@@ -57,6 +57,11 @@
         <div class="evidence-title"><span class="eyebrow">02 / Evidence</span><span id="revision"></span></div>
         <h2 id="status">Ready to begin</h2>
         <p id="summary">Run the sample claim to see the checks and the selected policy.</p>
+        <div id="queue" hidden>
+          <strong id="job-status"></strong>
+          <span id="attempts"></span>
+          <a id="events" target="_blank" rel="noopener">View audit events ↗</a>
+        </div>
         <ol id="trace"></ol>
         <div id="idle">
           <b>1</b><div>Receipt reference<small>Check for a reference before processing the claim.</small></div>
@@ -89,6 +94,7 @@
     <section class="panel">
       <div class="section-head"><div><div class="eyebrow">04 / History</div><h2>Recent reviews</h2></div>
         <button id="reload" class="secondary">Refresh</button></div>
+      <p id="workload" hidden></p>
       <div id="history"></div>
     </section>
   </main>

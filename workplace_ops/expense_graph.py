@@ -1,4 +1,4 @@
-"""One transition per checkpoint. No SQLite locks are held during Ollama calls."""
+"""One transition per checkpoint. No database locks are held during Ollama calls."""
 from functools import partial
 from time import monotonic
 from typing import TypedDict
@@ -11,6 +11,7 @@ from . import expenses as store
 
 class State(TypedDict, total=False):
     path: str
+    lease: str
     run: dict
     remaining: int
     started: float
@@ -48,43 +49,52 @@ def outcome(run, entry):
     return "running", entry["result"]
 
 
-def checkpoint(state, *, tool):
-    """Atomically recheck the revision, observe the tool and append one audit entry."""
+def record_step(state, tool, run, *, duplicate_found=False):
+    """Apply the same read-only checks to either store's locked revision."""
+    if tool == "planner_error":
+        reason = state["inference"]["error"].replace("_", " ")
+        ok, detail = False, "Ollama check failed (" + reason + ")."
+    else:
+        ok, detail = store.observe(run, tool, duplicate_found=duplicate_found)
+    entry = {"tool": tool, "ok": ok, "result": detail,
+             "elapsed_ms": round((monotonic() - state["started"]) * 1000, 2)}
+    if state["inference"]:
+        entry["inference"] = state["inference"]
+    run["trace"].append(entry)
+    return outcome(run, entry)
+
+
+def sqlite_step(state, tool):
     previous = state["run"]
     with store.transaction(state["path"], write=True) as db:
         run = store.get(db, previous["id"])
         if run["version"] != previous["version"] or run["status"] != "running":
             raise ValueError("Review changed during planning. Reload the current result.")
-        if tool == "planner_error":
-            reason = state["inference"]["error"].replace("_", " ")
-            ok, detail = False, "Ollama check failed (" + reason + ")."
-        else:
-            ok, detail = store.observe(db, run, tool)
-        entry = {"tool": tool, "ok": ok, "result": detail,
-                 "elapsed_ms": round((monotonic() - state["started"]) * 1000, 2)}
-        if state["inference"]:
-            entry["inference"] = state["inference"]
-        run["trace"].append(entry)
-        status, explanation = outcome(run, entry)
-        current = store.save(db, run, status, explanation)
+        status, detail = record_step(state, tool, run,
+                                     duplicate_found=tool == "ledger" and store.duplicate(db, run))
+        return store.save(db, run, status, detail)
+
+
+def checkpoint(state, *, tool, persist_step):
+    current = persist_step(state, tool)
     return {"run": current, "remaining": state["remaining"] - 1}
 
 
 def after_check(state):
-    # A transient failure pauses the graph until an explicit resume request.
+    # The caller decides when to retry a transient failure.
     if state["run"]["status"] == "running" and state["remaining"] and state["tool"] != "planner_error":
         return "plan"
     return END
 
 
-def compile_graph():
+def compile_graph(persist_step=sqlite_step):
     graph = StateGraph(State)
     graph.add_node("plan", plan)
     graph.add_edge(START, "plan")
     choices = ("receipt", "ledger", *policy.TOOLS, "planner_error")
     graph.add_conditional_edges("plan", lambda state: state["tool"], {t: t for t in choices})
     for name in choices:
-        graph.add_node(name, partial(checkpoint, tool=name))
+        graph.add_node(name, partial(checkpoint, tool=name, persist_step=persist_step))
         graph.add_conditional_edges(name, after_check, {"plan": "plan", END: END})
     return graph.compile()
 

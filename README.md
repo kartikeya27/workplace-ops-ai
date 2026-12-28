@@ -21,6 +21,15 @@ The live model selected the expected tool for **190 of 208 synthetic claims**. T
 
 To inspect the results without downloading a model, activate the project environment and run `python -m benchmarks.expenses --html`. Open `artifacts/expense-report.html` and select **Changed decisions**. The separate [recovery trace](docs/evidence/recovery.json) shows how an interrupted check resumes after restart.
 
+## Background workers
+
+[Run the PostgreSQL and Redis demo](docs/BACKGROUND_REVIEWS.md) on port 8010. Queue a claim, stop a worker and inspect the saved steps after recovery. The API stores the claim before acknowledging it. Workers retry transient failures and discard late responses after cancellation. The API rechecks policy before any human approval. The original SQLite walkthrough stays available on port 8000.
+
+```bash
+docker compose -f compose.expenses.yaml up -d --build --scale worker=2 --wait
+python -m scripts.check_workers
+```
+
 ## Available workflows
 
 | Workflow | What works locally | Real-world boundary |

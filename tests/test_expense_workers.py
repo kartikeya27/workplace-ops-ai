@@ -1,0 +1,260 @@
+"""Opt-in integration tests. Isolate each run by PostgreSQL schema and Redis key."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+import subprocess
+import sys
+import threading
+import time
+from uuid import uuid4
+
+import pytest
+
+DSN = os.getenv("TEST_EXPENSE_DSN")
+URL = os.getenv("TEST_EXPENSE_REDIS")
+if not (DSN and URL):
+    pytest.skip("Set TEST_EXPENSE_DSN and TEST_EXPENSE_REDIS for integration tests", allow_module_level=True)
+
+from fastapi.testclient import TestClient
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+import redis
+
+from workplace_ops import expense_policy
+from workplace_ops.app import create_app
+from workplace_ops.durable.ledger import Ledger
+from workplace_ops.durable.worker import Worker
+
+
+@pytest.fixture
+def stack(monkeypatch):
+    monkeypatch.setenv("WORKPLACE_AI_MODE", "deterministic")
+    key = "test_expense_" + uuid4().hex
+    with psycopg.connect(DSN) as conn:
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(key)))
+    db = Ledger(make_conninfo(DSN, options="-c search_path=" + key))
+    client = redis.Redis.from_url(URL, socket_timeout=3)
+    try:
+        db.initialize()
+        yield db, Worker(db, client, queue=key)
+    finally:
+        with psycopg.connect(DSN) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(key)))
+        client.delete(key)
+        client.close()
+
+
+def claim(**changes):
+    return dict(dict(vendor="DEMO", receipt="T1", purpose="Train fare", yen=1000), **changes)
+
+
+def test_http_submit_replay_draft_and_audit(stack, tmp_path):
+    db, worker = stack
+    with TestClient(create_app(tmp_path / "tickets.db", expense_dsn=db._dsn)) as api:
+        base = "/api/expenses"
+        payload = dict(request_id=str(uuid4()), **claim())
+        response = api.post(base + "?draft=true", json=payload)
+        assert response.status_code == 202
+        draft = response.json()
+        assert draft["job"] == "draft" and worker.tick(wait=False) is None
+        assert not {"request_key", "lease", "signal_after"}.intersection(draft)
+        path = base + "/" + draft["id"]
+        assert api.post(path + "/decision", json=dict(action="approve", reviewer="Demo", version=0)).status_code == 409
+        for _ in range(2):
+            assert api.post(path + "/run", json={"version": 0}).json()["job"] == "queued"
+        assert api.post(base, json={**payload, "yen": 42}).status_code == 409
+        assert api.post(base, json=payload).json()["id"] == draft["id"]
+        ready = worker.tick(wait=False)
+        assert ready["status"] == "review"
+        assert api.get(path).json()["version"] == ready["version"]
+        decision = dict(action="approve", reviewer="Demo", version=ready["version"])
+        for _ in range(2):
+            assert api.post(path + "/decision", json=decision).json()["status"] == "approved"
+        events = api.get(path + "/events").json()
+        assert [e["action"] for e in events] == [
+            "submitted", "queued", "acquired", "receipt", "ledger", "travel", "approved"]
+        assert [e["version"] for e in events] == list(range(len(events)))
+        assert api.get(base + "/metrics").json()["worker_attempts"] == 1
+        assert api.get("/api/ai/config").json()["expense_backend"] == "postgres"
+        assert api.get(base + "/" + str(uuid4())).status_code == 404
+        assert len(api.get(base).json()) == 1
+
+
+def test_crash_between_ledger_and_policy_resumes_in_new_process(stack):
+    db, worker = stack
+    run = db.submit(uuid4(), claim())
+    child = """
+import os
+from workplace_ops.durable.ledger import Ledger
+from workplace_ops.durable.worker import Worker
+worker = Worker(Ledger(os.environ["CHILD_DSN"]), None, lease_seconds=1)
+state = worker.acquire(os.environ["CHILD_ID"])
+result = worker.workflow.invoke({**state, "remaining": 2})["run"]
+assert [e["tool"] for e in result["trace"]] == ["receipt","ledger"]
+os._exit(31)
+"""
+    # Exit immediately, without running Python cleanup or a worker acknowledgement.
+    proc = subprocess.run([sys.executable, "-c", child], timeout=30,
+                          env={**os.environ, "CHILD_DSN": db._dsn, "CHILD_ID": run["id"]})
+    assert proc.returncode == 31
+    saved = db.read(run["id"])
+    assert saved["job"] == "active"
+    time.sleep(1.1)
+    final = worker.tick(wait=False)
+    assert final["status"] == "review" and final["recoveries"] == 1 and final["attempts"] == 2
+    assert final["trace"][:2] == saved["trace"] and len(final["trace"]) == 3
+    assert [x["action"] for x in db.events(run["id"])] == [
+        "submitted", "acquired", "receipt", "ledger", "recovered", "travel"]
+
+
+def test_stale_worker_cannot_checkpoint_after_reassignment(stack):
+    db, worker = stack
+    run = db.submit(uuid4(), claim())
+    stale = worker.acquire(run["id"])
+    assert worker.deliver(run["id"]) is None
+    with db.connect() as conn:
+        conn.execute("UPDATE expense_jobs SET lease_until=now()-interval '1 second'")
+    active = worker.acquire(run["id"])
+    from workplace_ops.durable.worker import StaleLease
+    with pytest.raises(StaleLease):
+        worker.workflow.invoke(stale)
+    assert db.read(run["id"])["trace"] == []
+    assert worker.workflow.invoke(active)["run"]["status"] == "review"
+
+
+def test_lost_redis_notification_can_be_rebuilt_from_postgres(stack, monkeypatch):
+    db, worker = stack
+    run = db.submit(uuid4(), claim())
+    with monkeypatch.context() as m:
+        def unavailable(*_args, **_kwargs):
+            raise redis.ConnectionError("simulated unavailable queue")
+        m.setattr(worker.redis, "zadd", unavailable)
+        with pytest.raises(redis.ConnectionError):
+            worker.dispatch()
+    assert db.read(run["id"])["attempts"] == 0
+    with db.connect() as conn:
+        conn.execute("UPDATE expense_jobs SET signal_after=now()")
+    assert worker.dispatch() == 1
+    assert worker.redis.zrange(worker.queue, 0, -1) == [run["id"].encode()]
+    worker.redis.zpopmin(worker.queue)  # Process lost after dequeue and before lease.
+    with db.connect() as conn:
+        conn.execute("UPDATE expense_jobs SET signal_after=now()")
+    assert worker.tick(wait=False)["status"] == "review"
+    worker.redis.zadd(worker.queue, {run["id"]: 0})
+    assert worker.tick(wait=False) is None
+    assert db.read(run["id"])["attempts"] == 1
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_exponential_retries_preserve_completed_checks(stack, monkeypatch, recover):
+    db, worker = stack
+    monkeypatch.setenv("WORKPLACE_AI_MODE", "ollama")
+    calls = []
+
+    def provider(model, purpose, metrics):
+        calls.append(purpose)
+        if len(calls) < 3 or not recover:
+            raise expense_policy.PlannerUnavailable("timeout")
+        return "travel"
+
+    monkeypatch.setattr(expense_policy, "ask_ollama", provider)
+    run = db.submit(uuid4(), claim())
+    for delay in (1, 2):
+        wait = worker.tick(wait=False)
+        assert wait["job"] == "retry_wait" and worker.deliver(run["id"]) is None
+        with db.connect() as conn:
+            interval = conn.execute("SELECT due_at-updated_at AS wait FROM expense_jobs").fetchone()
+            assert interval["wait"].total_seconds() == delay
+            conn.execute("UPDATE expense_jobs SET due_at=now()")
+    final = worker.tick(wait=False)
+    assert final["status"] == ("review" if recover else "blocked")
+    assert final["job"] == ("complete" if recover else "failed")
+    assert len(calls) == 3 and worker.deliver(run["id"]) is None
+    assert [s["tool"] for s in final["trace"]] == [
+        "receipt", "ledger", "planner_error", "planner_error", "travel" if recover else "planner_error"]
+
+
+def test_permanent_error_stops_on_first_attempt(stack, monkeypatch):
+    db, worker = stack
+    monkeypatch.setenv("WORKPLACE_AI_MODE", "ollama")
+
+    def malformed(*_):
+        raise expense_policy.PlannerUnavailable("invalid_response")
+
+    monkeypatch.setattr(expense_policy, "ask_ollama", malformed)
+    db.submit(uuid4(), claim())
+    failed = worker.tick(wait=False)
+    assert failed["job"] == "failed" and failed["attempts"] == 1
+    assert worker.tick(wait=False) is None
+
+
+def test_cancellation_wins_while_the_model_is_running(stack, monkeypatch):
+    db, worker = stack
+    monkeypatch.setenv("WORKPLACE_AI_MODE", "ollama")
+    started, release = threading.Event(), threading.Event()
+
+    def slow(*_):
+        started.set()
+        assert release.wait(10)
+        return "travel"
+
+    monkeypatch.setattr(expense_policy, "ask_ollama", slow)
+    run = db.submit(uuid4(), claim())
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(worker.deliver, run["id"])
+        assert started.wait(5)
+        saved = db.read(run["id"])
+        try:
+            cancelled = db.decide(run["id"], saved["version"], "cancel", "Demo")
+        finally:
+            release.set()
+        assert result.result(timeout=5) is None
+    assert cancelled["status"] == "cancelled"
+    assert db.read(run["id"])["trace"] == saved["trace"]
+    assert worker.deliver(run["id"]) is None
+
+
+def test_queued_deadline_and_crash_budget_are_final(stack):
+    db, worker = stack
+    first, second = db.submit(uuid4(), claim()), db.submit(uuid4(), claim())
+    with db.connect() as conn:
+        conn.execute("UPDATE expense_jobs SET deadline=now() WHERE id=%s", (first["id"],))
+    for _ in range(3):
+        assert worker.acquire(second["id"])
+        with db.connect() as conn:
+            conn.execute("UPDATE expense_jobs SET lease_until=now() WHERE id=%s", (second["id"],))
+    assert worker.tick(wait=False) is None
+    assert db.read(first["id"])["job"] == "expired"
+    assert db.read(second["id"])["job"] == "failed"
+    assert worker.acquire(second["id"]) is None
+
+
+def test_concurrent_replays_and_one_approval_per_receipt(stack):
+    db, worker = stack
+    key = uuid4()
+    with ThreadPoolExecutor(6) as pool:
+        rows = list(pool.map(lambda _: db.submit(key, claim()), range(12)))
+        assert len({row["id"] for row in rows}) == 1
+        results = list(pool.map(lambda _: worker.deliver(rows[0]["id"]), range(10)))
+        assert sum(r is not None for r in results) == 1
+        first = db.read(rows[0]["id"])
+        other = worker.deliver(db.submit(uuid4(), claim())["id"])
+        def approve(run):
+            return db.decide(run["id"], run["version"], "approve", "Reviewer")["status"]
+        assert sorted(pool.map(approve, [first, other])) == ["approved", "blocked"]
+    duplicate = worker.deliver(db.submit(uuid4(), claim())["id"])
+    assert duplicate["status"] == "blocked" and duplicate["trace"][-1]["tool"] == "ledger"
+
+
+def test_parallel_workers_process_distinct_claims_once(stack):
+    db, worker = stack
+    workers = [Worker(db, worker.redis, queue=worker.queue) for _ in range(4)]
+    with ThreadPoolExecutor(4) as pool:
+        submitted = list(pool.map(lambda i: db.submit(uuid4(), claim(receipt=f"B{i}")), range(24)))
+        assert worker.dispatch() == 24
+        def drain(w):
+            return [w.tick(wait=False) for _ in range(6)]
+        results = [r for group in pool.map(drain, workers) for r in group]
+    assert {r["id"] for r in results} == {r["id"] for r in submitted}
+    assert all(r["status"] == "review" and r["attempts"] == 1 for r in results)
+    assert db.metrics()["tools"] == {"receipt": 24, "ledger": 24, "travel": 24}

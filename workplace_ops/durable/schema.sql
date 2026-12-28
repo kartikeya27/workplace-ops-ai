@@ -1,0 +1,44 @@
+-- This table is also the durable queue. A worker may lose a Redis notification.
+CREATE TABLE IF NOT EXISTS expense_jobs (
+    id uuid PRIMARY KEY,
+    request_key uuid UNIQUE NOT NULL,
+    vendor text NOT NULL,
+    receipt text NOT NULL,
+    purpose text NOT NULL,
+    yen integer NOT NULL CHECK (yen > 0),
+    planner text NOT NULL CHECK (planner IN ('local', 'ollama')),
+    model text NOT NULL,
+    status text NOT NULL DEFAULT 'running'
+        CHECK (status IN ('running','review','blocked','approved','rejected','cancelled')),
+    job text NOT NULL CHECK (job IN
+        ('draft','queued','active','retry_wait','complete','cancelled','expired','failed')),
+    trace jsonb NOT NULL DEFAULT '[]',
+    version integer NOT NULL DEFAULT 0,
+    detail text NOT NULL,
+    reviewer text,
+    attempts integer NOT NULL DEFAULT 0,
+    recoveries integer NOT NULL DEFAULT 0,
+    due_at timestamptz NOT NULL DEFAULT now(),
+    signal_after timestamptz NOT NULL DEFAULT now(),
+    deadline timestamptz,
+    lease uuid,
+    lease_until timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((job = 'active') = (lease IS NOT NULL)),
+    CHECK ((lease IS NULL) = (lease_until IS NULL)),
+    CHECK ((status = 'running') = (job IN ('draft','queued','active','retry_wait'))),
+    CHECK (job = 'draft' OR status <> 'running' OR deadline IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS expense_one_approval
+    ON expense_jobs (vendor, receipt) WHERE status = 'approved';
+CREATE INDEX IF NOT EXISTS expense_due ON expense_jobs (signal_after, due_at)
+    WHERE status = 'running' AND job <> 'draft';
+CREATE INDEX IF NOT EXISTS expense_history ON expense_jobs (updated_at DESC, id);
+CREATE TABLE IF NOT EXISTS expense_job_events (
+    run_id uuid NOT NULL REFERENCES expense_jobs(id) ON DELETE CASCADE,
+    version integer NOT NULL,
+    happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    action text NOT NULL,
+    detail text NOT NULL,
+    PRIMARY KEY (run_id, version)
+);

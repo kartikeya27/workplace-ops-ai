@@ -6,6 +6,8 @@ A reviewer submits a ¥6,800 train ticket. What happens when the same receipt ar
 
 [![Recorded expense review, human approval and duplicate detection](media/expense-review.webp)](media/expense-review.mp4?raw=true)
 
+For automatic retries and recovery across worker processes, see the [separate PostgreSQL and Redis walkthrough](BACKGROUND_REVIEWS.md). The following steps use SQLite.
+
 ## Run the project
 
 Use Python 3.11 or 3.12. From the repository root, run the following commands.

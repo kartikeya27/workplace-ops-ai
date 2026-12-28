@@ -14,6 +14,35 @@ const scenarios = {
 let current = null;
 let pendingKey = null;
 let busy = false;
+let refreshTimer;
+const jobs = {draft:'Saved draft', queued:'Queued', active:'Worker checking claim',
+  retry_wait:'Automatic retry scheduled', complete:'Checks complete', failed:'Worker stopped',
+  expired:'Deadline expired', cancelled:'Work cancelled'};
+
+// Ignore stale responses when the user switches claims or cancels during a poll.
+function poll(run) {
+  if (current !== run || run.status !== 'running' || !run.job || run.job === 'draft') return;
+  refreshTimer = setTimeout(async () => {
+    if (current !== run) return;
+    if (busy) { poll(run); return; }
+    try {
+      const next = await request('/' + run.id);
+      if (current !== run || busy) { poll(run); return; }
+      if (next.version === run.version) {
+        el('job-status').textContent = jobs[run.job];
+        poll(run);
+        return;
+      }
+      display(next);
+      await historyList();
+    } catch {
+      if (current === run) {
+        el('job-status').textContent = 'Reconnecting to review…';
+        poll(run);
+      }
+    }
+  }, 1000);
+}
 
 function node(tag, text) {
   const n = document.createElement(tag);
@@ -31,8 +60,16 @@ async function request(path, body) {
   return data;
 }
 function display(run) {
+  clearTimeout(refreshTimer);
   current = run;
-  const paused = run.status === 'running' && run.trace.at(-1)?.tool === 'planner_error';
+  el('queue').hidden = !run.job;
+  if (run.job) {
+    el('job-status').textContent = jobs[run.job];
+    el('attempts').textContent = 'Attempts ' + run.attempts + ' / 3 · Recoveries ' + run.recoveries;
+    el('events').href = '/api/expenses/' + run.id + '/events';
+    poll(run);
+  }
+  const paused = !run.job && run.status === 'running' && run.trace.at(-1)?.tool === 'planner_error';
   el('idle').hidden = true;
   el('revision').textContent = 'Saved · v' + run.version;
   el('status').textContent = paused ? 'Paused for retry' : states[run.status];
@@ -56,14 +93,21 @@ function display(run) {
   const reasonShown = run.trace.at(-1)?.result === run.detail;
   el('detail').textContent = reasonShown ? '' : run.detail + (run.reviewer ? ' By ' + run.reviewer : '');
   el('controls').hidden = !['running','review'].includes(run.status);
-  el('resume').hidden = el('cancel').hidden = run.status !== 'running';
-  el('one').hidden = paused || run.status !== 'running';
+  el('cancel').hidden = run.status !== 'running';
+  el('resume').hidden = run.status !== 'running' || Boolean(run.job && run.job !== 'draft');
+  el('one').hidden = Boolean(run.job) || paused || run.status !== 'running';
   el('resume').textContent = paused ? 'Retry model' : 'Resume checks';
   el('decision').hidden = run.status !== 'review';
 }
 async function historyList() {
   const [items, metrics] = await Promise.all([request(''), request('/metrics')]);
   const stats = metrics.ollama;
+  el('workload').hidden = !metrics.jobs;
+  if (metrics.jobs) {
+    el('workload').textContent = 'Last 100 reviews · ' + (metrics.jobs.queued || 0) + ' queued · ' +
+      (metrics.jobs.active || 0) + ' active · ' + (metrics.jobs.retry_wait || 0) +
+      ' retrying · ' + metrics.recoveries + ' worker recoveries';
+  }
   el('calls').textContent = stats.calls;
   el('errors').textContent = stats.errors;
   el('p50').textContent = millis(stats.p50_ms);
@@ -74,7 +118,7 @@ async function historyList() {
   if (!items.length) container.append(node('p','Your last 30 reviews will appear here.'));
   for (const item of items) {
     const button = document.createElement('button');
-    for (const text of [item.vendor, item.receipt || 'Missing', amount(item.yen), states[item.status]]) {
+    for (const text of [item.vendor, item.receipt || 'Missing', amount(item.yen), item.job && item.status === 'running' ? jobs[item.job] : states[item.status]]) {
       button.append(node('span', text));
     }
     button.onclick = () => act(async () => display(await request('/' + item.id)));
@@ -111,10 +155,10 @@ async function advance(single = false) {
 }
 async function create(automatic) {
   pendingKey ??= crypto.randomUUID();
-  display(await request('', {request_id:pendingKey, vendor:el('vendor').value, purpose:el('purpose').value,
+  display(await request(automatic ? '' : '?draft=true', {request_id:pendingKey, vendor:el('vendor').value, purpose:el('purpose').value,
     receipt:el('receipt').value, yen:Number(el('yen').value)}));
   pendingKey = null;
-  if (automatic) await advance();
+  if (automatic && !current.job) await advance();
 }
 el('samples').onclick = event => {
   const data = scenarios[event.target.dataset.sample];
@@ -137,6 +181,10 @@ el('reload').onclick = () => act(async () => {
   if (current) display(await request('/' + current.id));
 });
 fetch('/api/ai/config').then(r => r.json()).then(info => {
+  if (info.expense_backend === 'postgres') {
+    el('engine').textContent = 'PostgreSQL · Redis';
+    el('start').textContent = 'Queue review';
+  }
   el('mode').textContent = info.mode === 'ollama-local' ?
     'Ollama · ' + info.model : 'Offline · Naive Bayes';
 }).catch(() => { el('mode').textContent = 'Configuration unavailable'; });

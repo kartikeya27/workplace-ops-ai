@@ -1,4 +1,4 @@
-"""Checkpointed review. All state, approvals and expense references stay in the demo DB."""
+"""Shared expense rules and the original SQLite storage adapter."""
 import json
 from contextlib import contextmanager, closing
 from uuid import uuid4
@@ -79,13 +79,13 @@ def duplicate(db, run):
         (run["vendor"], run["receipt"], run["id"])).fetchone() is not None
 
 
-def observe(db, run, tool):
+def observe(run, tool, *, duplicate_found=False):
     if tool == "receipt":
         if not run["receipt"]:
             return False, "A receipt reference is required."
         return True, "Receipt reference supplied. The document itself is unverified."
     if tool == "ledger":
-        if duplicate(db, run):
+        if duplicate_found:
             return False, "This vendor and receipt already have an approved claim."
         return True, "No matching approval in the local ledger."
     if tool == "refer":
@@ -107,28 +107,38 @@ def save(db, run, status, detail, actor="expense-agent", reviewer=None):
     return get(db, run["id"])
 
 
+def decision(run, version, action, reviewer, *, duplicate_found=False):
+    """Validate a decision under the storage adapter's lock. None means a replay."""
+    target = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[action]
+    if run["status"] == target and run["reviewer"] == reviewer:
+        return None
+    if run["version"] != version:
+        raise ValueError("Stale decision. Reload the review.")
+    if action == "cancel":
+        if run["status"] not in ("running", "review"):
+            raise ValueError("This review is already closed")
+    elif run["status"] != "review":
+        raise ValueError("Only a fully checked expense can be decided")
+    if action == "approve":
+        selected = run["trace"][-1]["tool"] if run["trace"] else None
+        if selected not in policy.LIMITS:
+            return "blocked", "A spending policy check is required."
+        ok, detail = observe(run, selected)
+        if not ok:
+            return "blocked", detail
+        if duplicate_found:
+            return "blocked", "Another review already approved this receipt."
+    return target, "Local record " + target + ". No payment issued."
+
+
 def decide(path, run_id, version, action, reviewer):
     with transaction(path, write=True) as db:
         run = get(db, run_id)
-        target = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[action]
-        if run["status"] == target and run["reviewer"] == reviewer:
-            return run  # replay after a dropped response
-        if run["version"] != version:
-            raise ValueError("Stale decision. Reload the review.")
-        if action == "cancel":
-            if run["status"] not in ("running", "review"):
-                raise ValueError("This review is already closed")
-        elif run["status"] != "review":
-            raise ValueError("Only a fully checked expense can be decided")
-        # The spending policy may have changed since the saved review.
-        if action == "approve":
-            selected = run["trace"][-1]["tool"] if run["trace"] else None
-            if selected not in policy.LIMITS:
-                return save(db, run, "blocked", "A spending policy check is required.")
-            ok, detail = observe(db, run, selected)
-            if not ok:
-                return save(db, run, "blocked", detail)
-            if duplicate(db, run):
-                return save(db, run, "blocked", "Another review already approved this receipt.")
-        return save(db, run, target, "Local record " + target + ". No payment issued.",
-                    actor=reviewer, reviewer=reviewer)
+        result = decision(run, version, action, reviewer,
+                          duplicate_found=action == "approve" and duplicate(db, run))
+        if result is None:
+            return run
+        status, detail = result
+        if status == "blocked":
+            return save(db, run, status, detail)
+        return save(db, run, status, detail, actor=reviewer, reviewer=reviewer)

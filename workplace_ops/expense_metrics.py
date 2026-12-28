@@ -30,7 +30,10 @@ def recent(path):
     with transaction(path) as db:
         rows = db.execute("""SELECT trace, status FROM expense_reviews
             ORDER BY updated_at DESC, rowid DESC LIMIT 100""").fetchall()
-    traces = [json.loads(row["trace"]) for row in rows]
+    return summarize(rows, [json.loads(row["trace"]) for row in rows])
+
+
+def summarize(rows, traces):
     return {"window": 100, "reviews": len(rows),
             "decisions": dict(Counter(row["status"] for row in rows)),
             "tools": dict(Counter(item["tool"] for trace in traces for item in trace)),

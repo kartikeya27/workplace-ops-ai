@@ -34,8 +34,11 @@ class Revision(Input):
     version: int = Field(strict=True, ge=0)
 
 
-class Decision(Revision):
+class SignedDecision(Revision):
     action: Literal["approve", "reject", "cancel"]
+
+
+class Decision(SignedDecision):
     reviewer: str = Field(min_length=2, max_length=50, pattern=r"^[a-zA-Z0-9 ._()-]+$")
 
 

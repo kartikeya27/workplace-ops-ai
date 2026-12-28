@@ -11,7 +11,45 @@ const scenarios = {
   missing: ['Printer toner cartridge','Sample Office',2300,''],
   mixed: ['Taxi and printer toner','Sample Store',3500,'MIX-91']
 };
+let account = null;
+let csrf = '';
 let current = null;
+
+function signedIn(info) {
+  account = info.account;
+  csrf = info.csrf;
+  const admin = account.role === 'administrator';
+  const reviewer = account.role === 'reviewer';
+  el('account').hidden = false;
+  el('name').textContent = account.name;
+  el('role').textContent = account.role;
+  el('scope').textContent = admin ? 'Read-only access to all reviews and audit logs.'
+    : reviewer ? 'You can decide claims submitted by others.' : 'Only your expenses are visible.';
+  el('history-title').textContent = admin ? 'All reviews' : reviewer ? 'Review queue and history' : 'My expenses';
+  document.querySelector('label[for=reviewer]').remove();
+  el('reviewer').remove();
+  if (admin || reviewer) {
+    const main = document.querySelector('main');
+    main.prepend(el('reviews'));
+    el('reviews').querySelector('.eyebrow').textContent = admin ? 'Audit' : 'Reviewer';
+    if (admin) {
+      el('new-claim').hidden = true;
+      document.querySelector('.duo').classList.add('audit-view');
+    }
+    document.querySelector('.masthead p').textContent = 'Select a claim below to inspect its evidence and audit log.';
+  }
+}
+
+el('logout').onclick = async () => {
+  const response = await fetch('/auth/logout', {method:'POST', headers:{'X-Expense-CSRF':csrf}});
+  if (response.ok) location.replace((await response.json()).end_session);
+  else if (response.status === 401) location.replace('/auth/login');
+  else location.reload();
+};
+window.addEventListener('pageshow', event => {
+  if (account && event.persisted) location.reload();
+});
+
 let tracing = false;
 function showTraceLink(run) {
   const link = el('trace-link');
@@ -58,7 +96,9 @@ function node(tag, text) {
 }
 async function request(path, body) {
   const options = body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
+  if (body && account) options.headers['X-Expense-CSRF'] = csrf;
   const res = await fetch('/api/expenses' + path, options);
+  if (res.status === 401) location.replace('/expenses');
   const data = await res.json();
   if (!res.ok) {
     const message = Array.isArray(data.detail) ? data.detail.map(d => d.loc.at(-1) + ' — ' + d.msg).join('. ') : data.detail;
@@ -84,6 +124,7 @@ function display(run) {
   el('status').dataset.state = paused ? 'paused' : run.status;
   const name = run.planner === 'ollama' ? 'Ollama · ' + run.model : 'Local · Naive Bayes';
   el('summary').textContent = [run.purpose, run.vendor, amount(run.yen), run.receipt || 'No reference', name].join(' · ');
+  if (run.owner_name) el('summary').textContent += ' · Submitted by ' + run.owner_name;
   el('trace').replaceChildren();
   for (const step of run.trace) {
     const row = document.createElement('li');
@@ -108,13 +149,19 @@ function display(run) {
       (inference.model_digest ? ' · Model ' + inference.model_digest.slice(0, 12) : '');
   }
   const reasonShown = run.trace.at(-1)?.result === run.detail;
-  el('detail').textContent = reasonShown ? '' : run.detail + (run.reviewer ? ' By ' + run.reviewer : '');
-  el('controls').hidden = !['running','review'].includes(run.status);
+  const decidedBy = run.reviewer_name || run.reviewer;
+  el('detail').textContent = reasonShown ? '' : run.detail + (decidedBy ? ' By ' + decidedBy : '');
   el('cancel').hidden = run.status !== 'running';
   el('resume').hidden = run.status !== 'running' || Boolean(run.job && run.job !== 'draft');
   el('one').hidden = Boolean(run.job) || paused || run.status !== 'running';
   el('resume').textContent = paused ? 'Retry model' : 'Resume checks';
-  el('decision').hidden = run.status !== 'review';
+  const mine = account && account.sub === run.owner_sub;
+  const canDecide = !account || (!mine && account.role === 'reviewer');
+  const canChange = !account || (mine && account.role !== 'administrator');
+  el('controls').hidden = run.status === 'running' ? !canChange : run.status !== 'review' || !canDecide;
+  el('decision').hidden = run.status !== 'review' || !canDecide;
+  el('permission').hidden = !account || run.status !== 'review' || canDecide;
+  el('permission').textContent = mine ? 'Another reviewer must decide your claim.' : 'Read-only audit access.';
 }
 async function historyList() {
   const [items, metrics] = await Promise.all([request(''), request('/metrics')]);
@@ -135,7 +182,8 @@ async function historyList() {
   if (!items.length) container.append(node('p','Your last 30 reviews will appear here.'));
   for (const item of items) {
     const button = document.createElement('button');
-    for (const text of [item.vendor, item.receipt || 'Missing', amount(item.yen), item.job && item.status === 'running' ? jobs[item.job] : states[item.status]]) {
+    const owner = item.owner_name ? item.owner_name + ' · ' : '';
+    for (const text of [owner + item.vendor, item.receipt || 'Missing', amount(item.yen), item.job && item.status === 'running' ? jobs[item.job] : states[item.status]]) {
       button.append(node('span', text));
     }
     button.onclick = () => act(async () => {
@@ -194,14 +242,20 @@ el('one').onclick = () => act(() => advance(true));
 el('resume').onclick = () => act(() => advance());
 for (const action of ['approve','reject','cancel']) {
   el(action).onclick = () => act(async () => {
-    const reviewer = action === 'cancel' ? 'Demo operator' : el('reviewer').value.trim();
-    display(await request('/' + current.id + '/decision', {action, reviewer, version:current.version}));
+    const payload = {action, version:current.version};
+    if (!account) payload.reviewer = action === 'cancel' ? 'Demo operator' : el('reviewer').value.trim();
+    display(await request('/' + current.id + '/decision', payload));
   });
 }
 el('reload').onclick = () => act(async () => {
   if (current) display(await request('/' + current.id));
 });
-fetch('/api/ai/config').then(r => r.json()).then(info => {
+fetch('/api/ai/config').then(r => {
+  if (r.status === 401) location.replace('/expenses');
+  if (!r.ok) throw new Error();
+  return r.json();
+}).then(info => {
+  if (info.account) signedIn(info);
   if (info.expense_backend === 'postgres') {
     tracing = info.expense_tracing === true;
     showTraceLink(current);
@@ -210,5 +264,5 @@ fetch('/api/ai/config').then(r => r.json()).then(info => {
   }
   el('mode').textContent = info.expense_mode === 'ollama-local' ?
     'Ollama · ' + info.expense_model : 'Offline · Naive Bayes';
+  el('reload').click();
 }).catch(() => { el('mode').textContent = 'Configuration unavailable'; });
-el('reload').click();

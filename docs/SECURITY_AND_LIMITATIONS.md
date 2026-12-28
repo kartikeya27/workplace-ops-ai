@@ -17,9 +17,9 @@
 
 ## NOT provided — do not deploy publicly
 
-- Authentication, SSO, actual approvals bound to identities, RBAC or authorization controls.
+- Enterprise identity provisioning or authorization for the original simulators. The [Keycloak expense demo](EXPENSE_IDENTITY.md) on port 8011 enforces local roles and binds expense decisions to signed-in accounts.
 - Proper data classification and strong PII redaction; the regex scrubber is **only best-effort**.
-- HTTPS, CSRF defenses, a hardened reverse proxy, network segmentation, abuse limits or a secrets manager.
+- Production HTTPS, a hardened reverse proxy, network segmentation, abuse limits or a secrets manager.
 - Third-party delivery guarantees, production alerts, service objectives or high availability. The optional expense queue and metrics cover this local simulation only.
 - Production-grade compliance reporting, immutable object storage, cryptographic signatures, third-party evidence attestation, approved frameworks or legal audit sufficiency.
 - Robustness guarantees for arbitrary real inputs, production prompt-injection defenses or guaranteed factual summaries. The [routing evaluation](BENCHMARK.md) uses synthetic claims.

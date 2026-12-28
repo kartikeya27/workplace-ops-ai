@@ -29,7 +29,11 @@ In 36 of the previous 38 extra holds, Llama chose the correct category but the l
 
 With the expanded vocabulary in place, two local workers processed [24 more synthetic claims](../benchmarks/expenses/extra_checks.json) using Ollama and the MCP policy server. [Saved evidence](evidence/worker-checks.json) includes each route, model call and applicable tool result. Llama matched **20/24** labels. The full workflow stopped all **10/10** claims requiring clarification, sent **13/14** eligible claims to a reviewer and held one valid antivirus purchase. No claim was incorrectly marked ready. The descriptions were written for this project and have no external validation. These counts stay separate from the 208-case replay.
 
-To repeat the check, start [live workers](BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac), then run `python -m scripts.check_routing`. This adds 24 records to the local ledger and writes `artifacts/worker-checks.json`. It never submits an approval.
+After distinguishing software coverage from hardware purchases, a second live run on macOS sent all 14 eligible claims to review and stopped all 10 referrals. The model still matched 20 of 24 labels. The original recording above preserves the earlier hold on case 14.
+
+Run `python -m scripts.check_routing --verify-saved` to check an existing `artifacts/worker-checks.json` offline. The check compares each saved result to its label, replays the selected policy and checks the model and MCP evidence. A wrong decision or an extra hold fails the check. Raw model matches are reported separately. This command leaves the file and the ledger unchanged.
+
+To collect a new run, start [live workers](BACKGROUND_REVIEWS.md#use-ollama-on-docker-desktop-for-mac), then run `python -m scripts.check_routing`. This adds 24 records to the local ledger and replaces `artifacts/worker-checks.json`. It never submits an approval.
 
 ## What went wrong
 

@@ -259,3 +259,43 @@ def test_saved_worker_checks_have_model_evidence_and_confirmed_policies():
         if row["state"] == "review":
             assert row["mcp"]["name"] == "check_" + row["expected"]
             assert row["mcp"]["transport"] == "stdio" and row["mcp"]["within_limit"] is True
+
+
+def test_offline_worker_gate_detects_historical_hold():
+    from scripts import check_routing as routing
+    original = json.loads((routing.ROOT / "docs/evidence/worker-checks.json").read_text())
+    with pytest.raises(ValueError, match="Case 14 failed"):
+        routing.verify_saved(original)
+
+
+def test_offline_worker_gate_checks_rows_without_submitting(tmp_path, monkeypatch, capsys):
+    from scripts import check_routing as routing
+    # Construct a passing test fixture in memory. Leave the historical evidence untouched.
+    rows = json.loads((routing.ROOT / "docs/evidence/worker-checks.json").read_text())["rows"]
+    rows[13].update(state="review", mcp=dict(name="check_software", transport="stdio",
+                                           category="software", limit_yen=12000, within_limit=True))
+    report = dict(rows=rows, summary=routing.summarize(rows))
+    path = tmp_path / "run.json"
+    raw = json.dumps(report)
+    path.write_text(raw)
+    monkeypatch.setattr(routing, "SAVED", path)
+    monkeypatch.setattr("sys.argv", ["check_routing", "--verify-saved"])
+    with patch("http.client.HTTPConnection.request", side_effect=AssertionError("No network")):
+        routing.main()
+    assert path.read_text() == raw
+    output = capsys.readouterr().out
+    assert "24 workflow decisions | 14 ready | 10 stopped" in output
+    assert "20/24" in output
+    with patch.object(expense_policy, "selection_error", return_value="Regression"):
+        with pytest.raises(ValueError, match="Case 1 failed"):
+            routing.verify_saved(report)
+    for mutate in (lambda r: r["rows"].pop(),
+                   lambda r: r["rows"][0].update(description="Other claim"),
+                   lambda r: r["rows"][2].update(state="review"),
+                   lambda r: r["rows"][0]["mcp"].update(limit_yen=99999),
+                   lambda r: r["rows"][1]["inference"].update(output_tokens=0),
+                   lambda r: r["summary"].update(matching_routes=24)):
+        invalid = json.loads(raw)
+        mutate(invalid)
+        with pytest.raises(ValueError):
+            routing.verify_saved(invalid)

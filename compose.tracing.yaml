@@ -1,0 +1,19 @@
+# Local, ephemeral trace viewer. Only the UI is published to the host.
+services:
+  tracing:
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--set=receivers.otlp.protocols.http.endpoint=0.0.0.0:4318"]
+    ports:
+      - "127.0.0.1:16686:16686"
+  api:
+    environment:
+      WORKPLACE_TRACE: compose
+    depends_on:
+      tracing:
+        condition: service_started
+  worker:
+    environment:
+      WORKPLACE_TRACE: compose
+    depends_on:
+      tracing:
+        condition: service_started

@@ -1,0 +1,10 @@
+# Overlay for Docker Desktop. The API selects the planner, only workers call Ollama.
+services:
+  api:
+    environment:
+      WORKPLACE_EXPENSE_MODE: ollama
+      WORKPLACE_OLLAMA_MODEL: llama3.2
+  worker:
+    environment:
+      WORKPLACE_EXPENSE_TARGET: desktop
+      WORKPLACE_OLLAMA_MODEL: llama3.2

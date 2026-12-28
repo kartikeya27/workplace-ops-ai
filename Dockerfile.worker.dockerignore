@@ -1,0 +1,9 @@
+*
+!workplace_ops/
+!workplace_ops/**
+!web/
+!web/**
+!requirements.txt
+!requirements-worker.txt
+**/__pycache__
+**/*.pyc

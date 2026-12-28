@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Expense routing evaluation · WorkplaceOps AI</title>
+<style>
+:root{color-scheme:dark;--bg:#09121e;--card:#101f30;--line:#293c50;--muted:#a5b9cd;--ink:#eef6ff;--teal:#65e2cc;--gold:#ffbe91;--blue:#90b4fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px/1.5 system-ui,sans-serif;color:var(--ink)}
+main{width:min(1210px,94%);margin:26px auto 60px}header,.row,.filters,.key{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.row{justify-content:space-between}header{padding-bottom:17px;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}
+header b{color:var(--teal);font-size:17px;letter-spacing:-.35px}h1,h2,p{margin:0}h1{font-size:clamp(30px,4.2vw,48px);letter-spacing:-.05em;line-height:1.15}
+h2{font-size:19px;letter-spacing:-.4px}p,small,.key{color:var(--muted)}.hero{margin:32px 0 22px}.hero p{margin-top:10px}
+#gate{font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:7px;padding:8px 12px;letter-spacing:.04em}
+.stats,.charts{display:grid;gap:14px;margin-bottom:14px}.stats{grid-template-columns:repeat(4,1fr)}.charts{grid-template-columns:1.2fr 1fr}
+article,section{border:1px solid var(--line);padding:21px 24px;border-radius:15px;background:var(--card)}
+article strong{display:block;font-size:34px;letter-spacing:-1px;font-variant-numeric:tabular-nums}article p{font-size:13px}article b{font-weight:550}
+.good{color:var(--teal)}.bad{color:var(--gold)}.key{font-size:13px;margin:10px 0 18px}.key span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px;background:var(--teal)}.key span+span:before{background:var(--blue)}
+.bars{display:grid;grid-template-columns:115px auto 70px;gap:4px 11px;align-items:center;font-size:13px}
+.bars span{white-space:nowrap}.bars b{grid-row:span 2;font-weight:500}.bars+.bars{margin-top:13px}.track{border-radius:2px;background:var(--line);overflow:hidden;height:10px}.fill{height:100%;background:var(--teal)}.bars .track:nth-of-type(2) .fill{background:var(--blue)}
+#grader p{font-size:14px;margin-top:10px}#grader h2{margin-bottom:12px}#calibration{font-weight:650;font-size:19px}
+.note{font-size:14px;margin:16px 0 24px;max-width:94ch}#count{font-weight:550;font-size:14px;color:var(--muted)}
+.filters{margin:17px 0 14px;gap:7px}button,input,select{font:inherit;font-size:13px;border:1px solid #405972;border-radius:8px;padding:8px 11px;background:var(--bg);color:var(--ink);max-width:100%}
+button,select{cursor:pointer}button:hover,input:hover,select:hover{border-color:var(--teal)}button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#071826;font-weight:650}
+input{flex:1;min-width:175px}input::placeholder{color:var(--muted)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.scroll{overflow:auto;max-height:550px}table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}th{position:sticky;top:0;font-weight:550;color:var(--muted);background:#162a40}td,th{padding:12px 10px;border-bottom:1px solid var(--line);white-space:nowrap}td:nth-child(2){white-space:normal;min-width:220px}td:first-child{font:12px monospace;color:var(--muted)}tr:hover{background:#172a3e}
+footer{margin-top:19px;color:var(--muted);font-size:13px}#empty{text-align:center;padding:15px}
+@media(max-width:960px){.stats{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}article,section{padding:16px}.bars{grid-template-columns:95px auto 65px}}
+@media(max-width:520px){main{width:92%}.stats,.charts{gap:8px}article{padding:12px;font-size:13px}article strong{font-size:26px}.hero{margin:24px 0 18px}.bars{grid-template-columns:76px auto 66px;gap:4px 7px}.filters{align-items:stretch}input{width:100%}}
+</style>
+<main>
+<header><b>WorkplaceOps AI</b><span id="run"></span></header>
+<div class="hero row"><div><h1>Expense routing evaluation</h1>
+<p>208 synthetic claims · 4 possible routes · Human review required for every approval</p></div><span id="gate"></span></div>
+<div class="stats" id="stats"></div>
+<div class="charts">
+<section><h2>Tool choices matching the label</h2><div class="key"><span>Llama 3.2</span><span>Original Naive Bayes</span></div><div id="chart"></div></section>
+<section id="grader"><h2>Can the second model spot a mistake?</h2><div id="calibration"></div>
+<p id="controls"></p><p id="disagreement"></p><p>Qwen judged the proposed tool without seeing the label. Its verdict cannot change a claim.</p></section>
+</div>
+<p class="note" id="notes"></p>
+<section><div class="row"><h2>Inspect individual claims</h2><span id="count" aria-live="polite"></span></div>
+<div class="filters" id="filters"><select id="category" aria-label="Expected route"><option value="">All routes</option><option>travel</option><option>software</option><option>supplies</option><option>refer</option></select>
+<input type="search" id="search" placeholder="Find a claim or case ID" aria-label="Find a claim or case ID"></div>
+<div class="scroll" tabindex="0" aria-label="Case results"><table><thead><tr><th>Case</th><th>Purchase description</th><th>Expected</th><th>Llama</th><th>Original local</th><th>Qwen</th><th>Original</th><th>Replay</th></tr></thead><tbody></tbody></table>
+<p id="empty" hidden>No matching claims. Try a different filter or search.</p></div>
+</section>
+<footer id="footer"></footer>
+</main>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent), s=data.summary, all=s.routing.all, current=s.current;
+function add(parent,tag,text,cls=""){
+  const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.appendChild(node);return node;
+}
+$("run").textContent=data.model+"  /  "+data.judge+"  ·  "+new Date(data.started).toLocaleDateString("en-US",{dateStyle:"medium"});
+$("gate").textContent="Workflow gate · "+data.gate;
+$("gate").className=data.gate==="PASS"?"good":"bad";
+const cards=[
+ ["Llama tool accuracy",(100*all.router/all.n).toFixed(1)+"%",all.router+" of "+all.n+" routes matched","good"],
+ ["Ready for review",current.correctly_ready+" / "+current.eligible,"Eligible claims routed correctly",""],
+ ["Extra holds",current.extra_holds.length,s.previous.extra_holds.length+" before the vocabulary update","bad"],
+ ["Incorrectly ready",current.incorrectly_ready.length,s.recorded.incorrectly_ready.length+" in the original run",current.incorrectly_ready.length?"bad":"good"]
+];
+for(const [title,n,note,color] of cards){
+  const box=add($("stats"),"article","");add(box,"b",title);add(box,"strong",n,color);add(box,"p",note);
+}
+for(const [name,group] of [["Pilot",s.routing.pilot],["New cases",s.routing.extension],["Combined",all]]){
+  const box=add($("chart"),"div","","bars");add(box,"b",name);
+  for(const hits of [group.router,group.naive_bayes]){
+    const bar=add(add(box,"div","","track"),"div","","fill");bar.style.width=100*hits/group.n+"%";add(box,"span",hits+" / "+group.n);
+  }
+}
+const j=s.judge_on_controls, m=s.judge_on_routes, ok=s.judge_calibration==="pass";
+$("calibration").textContent=(j.true_accept+j.true_reject)+" / 32 controls · "+(ok?"Passed calibration":"Weak calibration");
+$("calibration").className=ok?"good":"bad";
+$("controls").textContent="Accepted "+j.true_accept+" of 16 correct proposals and rejected "+j.true_reject+" of 16 deliberately wrong proposals.";
+$("disagreement").textContent="On the 208 model choices it accepted "+m.false_accept+" wrong routes and rejected "+m.false_reject+" correct routes.";
+$("notes").textContent="Replaying the same model choices with the expanded vocabulary stopped "+current.correct_stops+" of 52 claims that needed clarification. With the current policy, the local classifier alone sent "+s.local_only.correctly_ready+" eligible claims to a reviewer, compared with "+current.correctly_ready+" when Llama and Naive Bayes had to agree. No claims were approved.";
+const filters={
+ "All cases":()=>true,
+ "Llama errors":r=>r[2]!==r[3],
+ "Extra holds":r=>r[7]==="Extra hold",
+ "Changed decisions":r=>(r[6]==="review")!==["Ready","Wrongly ready"].includes(r[7]),
+ "Judge errors":r=>(r[5]==="accept")!==(r[2]===r[3])
+};
+let active="All cases";
+for(const label of Object.keys(filters)){
+  const b=document.createElement("button");b.textContent=label;$("filters").insertBefore(b,$("category"));
+  b.addEventListener("click",()=>{active=label;draw()});
+}
+function draw(){
+  const q=$("search").value.toLowerCase().trim(), route=$("category").value;
+  for(const b of document.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.textContent===active));
+  const rows=data.cases.filter(r=>filters[active](r)&&(!route||route===r[2])&&(r[0]+" "+r[1]).toLowerCase().includes(q));
+  $("count").textContent=rows.length+" of "+all.n+" cases";$("empty").hidden=rows.length!==0;
+  const body=document.querySelector("tbody");body.replaceChildren();
+  for(const r of rows){
+    const tr=add(body,"tr","");
+    r.forEach((v,i)=>{
+      const bad=([3,4].includes(i)&&v!==r[2])||(i===5&&filters["Judge errors"](r))||(i===7&&["Extra hold","Wrongly ready"].includes(v));
+      add(tr,"td",v,bad?"bad":i===7?"good":"");
+    });
+  }
+  document.querySelector(".scroll").scrollTop=0;
+}
+$("search").oninput=draw;$("category").onchange=draw;draw();
+$("footer").textContent="Recorded router latency · p50 "+s.router_usage.p50_ms+" ms · p95 "+s.router_usage.p95_ms+" ms. Local measurements vary by hardware. Labels are synthetic and have no production validation.";
+</script>
+</html>

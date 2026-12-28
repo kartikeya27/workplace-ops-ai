@@ -1,0 +1,174 @@
+{
+  "scope": "Four fictional claims from a local integration run. No approvals or payments.",
+  "runtime": "Linux CPU, Ollama 0.40.26, PostgreSQL 16, Redis 7 and two Python worker processes.",
+  "network": "The test harness resolved host.docker.internal to the local Ollama process on 127.0.0.1. Docker Desktop and macOS networking were outside this run.",
+  "outage": "For the last claim, Ollama was stopped before submission and restarted after the first retry was scheduled.",
+  "claims": [
+    {
+      "purpose": "Train fare",
+      "yen": 6800,
+      "planner": "ollama",
+      "model": "llama3.2",
+      "status": "review",
+      "attempts": 1,
+      "trace": [
+        {
+          "ok": true,
+          "tool": "receipt",
+          "result": "Receipt reference supplied. The document itself is unverified.",
+          "elapsed_ms": 6.92
+        },
+        {
+          "ok": true,
+          "tool": "ledger",
+          "result": "No matching approval in the local ledger.",
+          "elapsed_ms": 10.04
+        },
+        {
+          "ok": true,
+          "tool": "travel",
+          "result": "Travel limit JPY 20,000. Claim JPY 6,800.",
+          "inference": {
+            "load_ms": 5.78,
+            "server_ms": 3069.24,
+            "latency_ms": 3081.66,
+            "input_tokens": 180,
+            "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+            "output_tokens": 7
+          },
+          "elapsed_ms": 3093.06
+        }
+      ],
+      "receipt_supplied": true,
+      "events": [
+        "submitted",
+        "acquired",
+        "receipt",
+        "ledger",
+        "travel"
+      ]
+    },
+    {
+      "purpose": "Software subscription",
+      "yen": 13000,
+      "planner": "ollama",
+      "model": "llama3.2",
+      "status": "blocked",
+      "attempts": 1,
+      "trace": [
+        {
+          "ok": true,
+          "tool": "receipt",
+          "result": "Receipt reference supplied. The document itself is unverified.",
+          "elapsed_ms": 3.98
+        },
+        {
+          "ok": true,
+          "tool": "ledger",
+          "result": "No matching approval in the local ledger.",
+          "elapsed_ms": 7.42
+        },
+        {
+          "ok": false,
+          "tool": "software",
+          "result": "Software limit JPY 12,000. Claim JPY 13,000.",
+          "inference": {
+            "load_ms": 6.66,
+            "server_ms": 2970.04,
+            "latency_ms": 2987.16,
+            "input_tokens": 180,
+            "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+            "output_tokens": 7
+          },
+          "elapsed_ms": 2999.49
+        }
+      ],
+      "receipt_supplied": true,
+      "events": [
+        "submitted",
+        "acquired",
+        "receipt",
+        "ledger",
+        "software"
+      ]
+    },
+    {
+      "purpose": "Train fare",
+      "yen": 1000,
+      "planner": "ollama",
+      "model": "llama3.2",
+      "status": "blocked",
+      "attempts": 1,
+      "trace": [
+        {
+          "ok": false,
+          "tool": "receipt",
+          "result": "A receipt reference is required.",
+          "elapsed_ms": 3.86
+        }
+      ],
+      "receipt_supplied": false,
+      "events": [
+        "submitted",
+        "acquired",
+        "receipt"
+      ]
+    },
+    {
+      "purpose": "Train fare",
+      "yen": 6800,
+      "planner": "ollama",
+      "model": "llama3.2",
+      "status": "review",
+      "attempts": 2,
+      "trace": [
+        {
+          "ok": true,
+          "tool": "receipt",
+          "result": "Receipt reference supplied. The document itself is unverified.",
+          "elapsed_ms": 4.17
+        },
+        {
+          "ok": true,
+          "tool": "ledger",
+          "result": "No matching approval in the local ledger.",
+          "elapsed_ms": 6.17
+        },
+        {
+          "ok": false,
+          "tool": "planner_error",
+          "result": "Ollama check failed (unreachable).",
+          "inference": {
+            "error": "unreachable",
+            "latency_ms": 0.73
+          },
+          "elapsed_ms": 6.12
+        },
+        {
+          "ok": true,
+          "tool": "travel",
+          "result": "Travel limit JPY 20,000. Claim JPY 6,800.",
+          "inference": {
+            "load_ms": 12220.36,
+            "server_ms": 17698.86,
+            "latency_ms": 17706.82,
+            "input_tokens": 180,
+            "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+            "output_tokens": 7
+          },
+          "elapsed_ms": 17728.14
+        }
+      ],
+      "receipt_supplied": true,
+      "events": [
+        "submitted",
+        "acquired",
+        "receipt",
+        "ledger",
+        "retry_scheduled",
+        "acquired",
+        "travel"
+      ]
+    }
+  ]
+}

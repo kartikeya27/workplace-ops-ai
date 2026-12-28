@@ -1,0 +1,55 @@
+name: workplace-expense-workers
+
+x-runtime: &runtime
+  build:
+    context: .
+    dockerfile: Dockerfile.worker
+  environment:
+    WORKPLACE_PG_DSN: postgresql://reviewer:demo-local-only@ledger:5432/reviews
+    WORKPLACE_REDIS_URL: redis://queue:6379/0
+    WORKPLACE_AI_MODE: deterministic
+    WORKPLACE_EXPENSE_TOOLS: mcp
+  restart: unless-stopped
+  depends_on:
+    ledger:
+      condition: service_healthy
+    queue:
+      condition: service_healthy
+
+services:
+  ledger:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: reviewer
+      POSTGRES_PASSWORD: demo-local-only
+      POSTGRES_DB: reviews
+    volumes:
+      - ledger_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "reviewer", "-d", "reviews"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  queue:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    <<: *runtime
+    command: ["python", "-m", "uvicorn", "workplace_ops.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8010:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/expenses/metrics', timeout=3).read()"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  worker:
+    <<: *runtime
+
+volumes:
+  ledger_data:

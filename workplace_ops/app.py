@@ -1,4 +1,5 @@
 """FastAPI application factory for a safe, local, fictional demonstration."""
+import os
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Header
@@ -6,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .db import db_path, initialize
-from . import service, ai, onboarding
+from . import service, ai, onboarding, expenses, expense_api
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -24,12 +25,28 @@ class PrivilegeDecision(BaseModel):
     reviewer: str = Field(min_length=2, max_length=80, pattern=r'^[a-zA-Z0-9 ._()-]+$')
     decision: Literal['approve', 'deny']
 
-def create_app(database_path=None):
+def create_app(database_path=None, *, expense_dsn=None):
     path = Path(database_path).resolve() if database_path else db_path()
     initialize(path)
     app = FastAPI(title='WorkplaceOps AI (fictional local demo)', version='0.1.0',
                   description='No real MDM, identity, email or calendar access. All data and actions are simulated.')
     app.mount('/static', StaticFiles(directory=ROOT/'web'), name='static')
+
+    if expense_dsn is not None:
+        if not expense_dsn.strip():
+            raise ValueError("Set WORKPLACE_PG_DSN to a PostgreSQL connection string.")
+        from .durable import api as background_api
+        from .durable.ledger import Ledger, use_expense_llm
+        ledger = Ledger(expense_dsn)
+        ledger.initialize()
+        app.include_router(background_api.router(ledger))
+    else:
+        expenses.initialize(path)
+        app.include_router(expense_api.router(path))
+
+    @app.get('/expenses', include_in_schema=False)
+    def expense_review():
+        return FileResponse(ROOT/'web'/'expenses.html')
 
     @app.get('/', include_in_schema=False)
     def home():
@@ -41,7 +58,14 @@ def create_app(database_path=None):
 
     @app.get('/api/ai/config')
     def ai_config():
-        return {'mode': ai.mode(), 'external_model_api_used': False, 'approval_required': True}
+        live = use_expense_llm() if expense_dsn is not None else ai.mode() == "ollama-local"
+        return {'mode': ai.mode(), 'model': ai.model_name() if ai.mode() == 'ollama-local' else 'naive-bayes',
+                'external_model_api_used': False, 'approval_required': True,
+                'expense_backend': 'postgres' if expense_dsn is not None else 'sqlite',
+                'expense_tools': os.getenv("WORKPLACE_EXPENSE_TOOLS", "native") if expense_dsn else "native",
+                'expense_tracing': bool(expense_dsn) and os.getenv("WORKPLACE_TRACE") in ("compose", "local"),
+                'expense_mode': 'ollama-local' if live else 'deterministic',
+                'expense_model': ai.model_name() if live else 'naive-bayes'}
 
     @app.post('/api/tickets/{ticket_id}/ai-summary')
     def ai_summary(ticket_id: str):
@@ -184,4 +208,4 @@ def create_app(database_path=None):
 
     return app
 
-app = create_app()
+app = create_app(expense_dsn=os.getenv('WORKPLACE_PG_DSN'))

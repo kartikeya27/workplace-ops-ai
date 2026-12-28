@@ -1,0 +1,67 @@
+{
+  "model": "llama3.2",
+  "state_before_restart": "running",
+  "early_approval_http": 409,
+  "identical_after_restart": true,
+  "state_after_resume": "review",
+  "trace": [
+    {
+      "tool": "receipt",
+      "ok": true,
+      "result": "Receipt reference supplied. The document itself is unverified.",
+      "elapsed_ms": 1.45
+    },
+    {
+      "tool": "ledger",
+      "ok": true,
+      "result": "No matching approval in the local ledger.",
+      "elapsed_ms": 0.66
+    },
+    {
+      "tool": "planner_error",
+      "ok": false,
+      "result": "Ollama check failed (unreachable).",
+      "elapsed_ms": 1.33,
+      "inference": {
+        "latency_ms": 0.31,
+        "error": "unreachable"
+      }
+    },
+    {
+      "tool": "travel",
+      "ok": true,
+      "result": "Travel limit JPY 20,000. Claim JPY 6,800.",
+      "elapsed_ms": 13370.04,
+      "inference": {
+        "input_tokens": 181,
+        "output_tokens": 7,
+        "server_ms": 13362.22,
+        "load_ms": 10221.44,
+        "latency_ms": 13365.25
+      }
+    }
+  ],
+  "replayed_decision_unchanged": true,
+  "approvals_logged": 1,
+  "metrics": {
+    "window": 100,
+    "reviews": 1,
+    "decisions": {
+      "approved": 1
+    },
+    "tools": {
+      "receipt": 1,
+      "ledger": 1,
+      "planner_error": 1,
+      "travel": 1
+    },
+    "ollama": {
+      "calls": 2,
+      "errors": 1,
+      "p50_ms": 0.31,
+      "p95_ms": 13365.25,
+      "input_tokens": 181,
+      "output_tokens": 7
+    }
+  }
+}

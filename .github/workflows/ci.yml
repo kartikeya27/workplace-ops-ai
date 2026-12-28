@@ -23,3 +23,58 @@ jobs:
         run: python -m compileall -q workplace_ops
       - name: Test
         run: python -m pytest -q
+
+  background:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: demo
+          POSTGRES_PASSWORD: isolated-ci
+          POSTGRES_DB: expense_tests
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U demo -d expense_tests"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 56379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install worker and test dependencies
+        run: python -m pip install -r requirements-dev.txt -r requirements-worker.txt
+      - name: Exercise crash recovery and concurrent approvals
+        env:
+          TEST_EXPENSE_DSN: postgresql://demo:isolated-ci@127.0.0.1:55432/expense_tests
+          TEST_EXPENSE_REDIS: redis://127.0.0.1:56379/1
+        run: python -m pytest -q tests/test_expense_workers.py
+      - name: Start the two-worker demo and check HTTP request replay
+        run: |
+          docker compose -f compose.expenses.yaml up -d --build --scale worker=2 --wait --wait-timeout 150
+          python -m scripts.check_workers
+      - name: Test the Compose switch and rollback with simulated Ollama responses
+        run: |
+          fixture=$(docker run -d --rm --network workplace-expense-workers_default \
+            --network-alias host.docker.internal -p 127.0.0.1:11434:11434 \
+            -v "$PWD/tests/ollama_fixture.py:/fixture.py:ro" python:3.12-slim python /fixture.py)
+          trap 'docker rm -f "$fixture"' EXIT
+          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          python -m scripts.live_workers start --trace
+          python -m scripts.live_workers offline --trace
+          python -m scripts.check_workers
+      - name: Inspect errors
+        if: failure()
+        run: docker compose -f compose.expenses.yaml -f compose.tracing.yaml logs --tail 60
+      - name: Stop the test stack
+        if: always()
+        run: docker compose -f compose.expenses.yaml -f compose.tracing.yaml down

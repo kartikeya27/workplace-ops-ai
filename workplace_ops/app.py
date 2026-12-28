@@ -62,6 +62,8 @@ def create_app(database_path=None, *, expense_dsn=None):
         return {'mode': ai.mode(), 'model': ai.model_name() if ai.mode() == 'ollama-local' else 'naive-bayes',
                 'external_model_api_used': False, 'approval_required': True,
                 'expense_backend': 'postgres' if expense_dsn is not None else 'sqlite',
+                'expense_tools': os.getenv("WORKPLACE_EXPENSE_TOOLS", "native") if expense_dsn else "native",
+                'expense_tracing': bool(expense_dsn) and os.getenv("WORKPLACE_TRACE") in ("compose", "local"),
                 'expense_mode': 'ollama-local' if live else 'deterministic',
                 'expense_model': ai.model_name() if live else 'naive-bayes'}
 

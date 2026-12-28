@@ -23,7 +23,7 @@ MAX_ATTEMPTS = 3
 TRANSIENT = {"timeout", "unreachable", "model_missing", "server_error"}
 
 
-def plan(state):
+def plan(state, *, choose=None):
     """Evidence checks are mandatory. Only a complete claim reaches the LLM."""
     start = monotonic()
     run = state["run"]
@@ -31,7 +31,11 @@ def plan(state):
     for tool in ("receipt", "ledger"):
         if tool not in completed:
             return {"started": start, "tool": tool, "inference": {}}
-    tool, inference = policy.choose(run)
+    # Retry only the read-only tool after an MCP transport failure.
+    previous = run["trace"][-1]
+    if previous.get("mcp", {}).get("error") == "unavailable":
+        return {"started": start, "tool": previous["tool"], "inference": {}}
+    tool, inference = (choose or policy.choose)(run)
     return {"started": start, "tool": tool, "inference": inference}
 
 
@@ -49,9 +53,11 @@ def outcome(run, entry):
     return "running", entry["result"]
 
 
-def record_step(state, tool, run, *, duplicate_found=False):
+def record_step(state, tool, run, *, duplicate_found=False, mcp=None):
     """Apply the same read-only checks to either store's locked revision."""
-    if tool == "planner_error":
+    if mcp and "error" in mcp:
+        ok, detail = False, "MCP policy check failed. No decision available."
+    elif tool == "planner_error":
         reason = state["inference"]["error"].replace("_", " ")
         ok, detail = False, "Ollama check failed (" + reason + ")."
     else:
@@ -60,7 +66,11 @@ def record_step(state, tool, run, *, duplicate_found=False):
              "elapsed_ms": round((monotonic() - state["started"]) * 1000, 2)}
     if state["inference"]:
         entry["inference"] = state["inference"]
+    if mcp:
+        entry["mcp"] = mcp
     run["trace"].append(entry)
+    if mcp and mcp.get("error") == "unavailable":
+        return "running", detail
     return outcome(run, entry)
 
 
@@ -82,14 +92,15 @@ def checkpoint(state, *, tool, persist_step):
 
 def after_check(state):
     # The caller decides when to retry a transient failure.
-    if state["run"]["status"] == "running" and state["remaining"] and state["tool"] != "planner_error":
+    if (state["run"]["status"] == "running" and state["remaining"]
+            and state["tool"] != "planner_error" and state["run"].get("job") != "retry_wait"):
         return "plan"
     return END
 
 
-def compile_graph(persist_step=sqlite_step):
+def compile_graph(persist_step=sqlite_step, *, choose=None):
     graph = StateGraph(State)
-    graph.add_node("plan", plan)
+    graph.add_node("plan", partial(plan, choose=choose))
     graph.add_edge(START, "plan")
     choices = ("receipt", "ledger", *policy.TOOLS, "planner_error")
     graph.add_conditional_edges("plan", lambda state: state["tool"], {t: t for t in choices})

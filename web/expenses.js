@@ -12,6 +12,13 @@ const scenarios = {
   mixed: ['Taxi and printer toner','Sample Store',3500,'MIX-91']
 };
 let current = null;
+let tracing = false;
+function showTraceLink(run) {
+  const link = el('trace-link');
+  link.hidden = !tracing || !/^[a-f0-9]{32}$/.test(run?.trace_id || '');
+  if (link.hidden) link.removeAttribute('href');
+  else link.href = 'http://127.0.0.1:16686/trace/' + run.trace_id;
+}
 let pendingKey = null;
 let busy = false;
 let refreshTimer;
@@ -62,10 +69,11 @@ async function request(path, body) {
 function display(run) {
   clearTimeout(refreshTimer);
   current = run;
+  showTraceLink(run);
   el('queue').hidden = !run.job;
   if (run.job) {
     el('job-status').textContent = jobs[run.job];
-    el('attempts').textContent = 'Attempts ' + run.attempts + ' / 3 · Recoveries ' + run.recoveries;
+    el('attempts').textContent = 'Attempt ' + run.attempts + '/3 · ' + run.recoveries + (run.recoveries === 1 ? ' recovery' : ' recoveries');
     el('events').href = '/api/expenses/' + run.id + '/events';
     poll(run);
   }
@@ -81,9 +89,17 @@ function display(run) {
     const row = document.createElement('li');
     if (!step.ok) row.className = 'blocked';
     row.append(node('small', step.elapsed_ms < 10 ? step.elapsed_ms + ' ms' : millis(step.elapsed_ms)), node('strong', labels[step.tool]), node('p', step.result));
+    if (step.mcp) {
+      const call = step.mcp;
+      const result = call.error ? 'Failed' : call.within_limit ? 'Within limit' : 'Over limit';
+      const line = node('div', 'MCP · ' + call.name + ' · ' + result);
+      line.className = 'tool-result';
+      if (Number.isFinite(call.elapsed_ms)) line.append(node('span', millis(call.elapsed_ms)));
+      row.append(line);
+    }
     el('trace').append(row);
   }
-  const inference = run.trace.at(-1)?.inference;
+  const inference = run.trace.findLast(step => step.inference)?.inference;
   el('usage').textContent = '';
   el('usage').hidden = !inference || inference.output_tokens === undefined;
   if (!el('usage').hidden) {
@@ -122,7 +138,11 @@ async function historyList() {
     for (const text of [item.vendor, item.receipt || 'Missing', amount(item.yen), item.job && item.status === 'running' ? jobs[item.job] : states[item.status]]) {
       button.append(node('span', text));
     }
-    button.onclick = () => act(async () => display(await request('/' + item.id)));
+    button.onclick = () => act(async () => {
+      display(await request('/' + item.id));
+      el('status').focus({preventScroll: true});
+      el('status').closest('.evidence').scrollIntoView({block: 'nearest'});
+    });
     container.append(button);
   }
 }
@@ -183,7 +203,9 @@ el('reload').onclick = () => act(async () => {
 });
 fetch('/api/ai/config').then(r => r.json()).then(info => {
   if (info.expense_backend === 'postgres') {
-    el('engine').textContent = 'PostgreSQL · Redis';
+    tracing = info.expense_tracing === true;
+    showTraceLink(current);
+    el('engine').textContent = 'PostgreSQL · Redis' + (info.expense_tools === 'mcp' ? ' · MCP' : '');
     el('start').textContent = 'Queue review';
   }
   el('mode').textContent = info.expense_mode === 'ollama-local' ?

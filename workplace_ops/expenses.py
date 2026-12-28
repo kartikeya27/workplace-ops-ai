@@ -90,11 +90,9 @@ def observe(run, tool, *, duplicate_found=False):
         return True, "No matching approval in the local ledger."
     if tool == "refer":
         return False, "Unclear category. Ask a reviewer to clarify the expense."
-    reason = policy.clarification_reason(run["purpose"])
+    reason = policy.selection_error(run["purpose"], tool)
     if reason:
         return False, reason
-    if tool not in policy.LIMITS or tool != policy.classify(run["purpose"]):
-        return False, "Policy selection is ambiguous or disagrees with local classification."
     limit = policy.LIMITS[tool]
     return run["yen"] <= limit, f"{tool.capitalize()} limit JPY {limit:,}. Claim JPY {run['yen']:,}."
 

@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+from opentelemetry.trace import SpanKind
 import psycopg
 from psycopg.rows import dict_row
 
 from .. import ai, expense_metrics, expenses
+from .telemetry import carrier, span
 
 
 def use_expense_llm():
@@ -24,6 +26,9 @@ def public(row):
     if row is None:
         raise KeyError("Expense review not found")
     result = {k: v for k, v in row.items() if k not in {"request_key", "lease", "signal_after"}}
+    parent = result.pop("trace_parent", None)
+    if parent:
+        result["trace_id"] = parent.split("-")[1]
     result["id"] = str(row["id"])
     return result
 
@@ -54,19 +59,20 @@ class Ledger:
             db.execute("SELECT pg_advisory_xact_lock(92104050)")
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
 
+    @span("api", "expense.submit", parent={}, kind=SpanKind.PRODUCER)
     def submit(self, key, claim, draft=False):
         use_llm = use_expense_llm()
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         with self.connect() as db:
             row = db.execute("""
                 INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
-                                         planner,model,job,detail,deadline)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                                         planner,model,job,detail,trace_parent,deadline)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                         CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
                 ON CONFLICT (request_key) DO NOTHING RETURNING *""",
                 (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
                  "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
-                 job, detail, draft, self.deadline_seconds)).fetchone()
+                 job, detail, carrier().get("traceparent"), draft, self.deadline_seconds)).fetchone()
             if row:
                 event(db, row, "submitted")
             else:

@@ -47,10 +47,22 @@ def check(purpose, yen, expected, *, timeout=35):
     return run
 
 
+def check_mcp(run, tool):
+    step = run["trace"][-1]
+    result = step.get("mcp", {})
+    if (result.get("name") != "check_" + tool or result.get("transport") != "stdio"
+            or result.get("category") != tool or result.get("within_limit") is not step["ok"]
+            or result.get("limit_yen") != {"travel": 20000, "software": 12000, "supplies": 5000}[tool]
+            or "error" in result):
+        raise SystemExit("Missing or inconsistent MCP policy evidence. Rebuild the workers.")
+    print(f"PASS  MCP  {result['name']}  {result['elapsed_ms']} ms")
+
+
 def smoke():
     for purpose, yen, expected in (("Train fare", 6800, "review"), ("Software subscription", 13000, "blocked")):
         run = check(purpose, yen, expected)
         steps = [item["tool"] for item in run["trace"]]
+        check_mcp(run, "travel" if expected == "review" else "software")
         print(f"PASS  {purpose}  {run['status']}  {steps}  attempts={run['attempts']}")
 
 

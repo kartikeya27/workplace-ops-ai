@@ -13,7 +13,7 @@ def display(summary):
     for name, row in summary["routing"].items():
         n = row["n"]
         print(f'{name:10} Llama {row["router"]}/{n}    Naive Bayes {row["naive_bayes"]}/{n}')
-    for name in ("recorded", "current", "local_only"):
+    for name in ("recorded", "previous", "current", "local_only"):
         s = summary[name]
         print(f'{name:10} ready {s["correctly_ready"]}/{s["eligible"]}    '
               f'correct stops {s["correct_stops"]}    extra holds {len(s["extra_holds"])}    '

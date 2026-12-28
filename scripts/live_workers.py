@@ -8,13 +8,15 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from workplace_ops import expense_ollama
-from .check_workers import check, request, wait_for_checks
+from .check_workers import check, check_mcp, request, wait_for_checks
+from .check_trace import verify_trace
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ["docker", "compose", "-f", "compose.expenses.yaml"]
 LIVE = [*BASE, "-f", "compose.ollama.yaml"]
 UP = ["up", "-d", "--wait", "--wait-timeout", "150", "--scale", "worker=2"]
 MODEL = "llama3.2"
+TRACING = ["-f", "compose.tracing.yaml"]
 
 
 def compose(args):
@@ -65,14 +67,20 @@ def check_mode(mode, model):
     if (config.get("expense_mode") != mode or config.get("expense_backend") != "postgres"
             or config.get("expense_model") != model or config.get("mode") != "deterministic"):
         raise SystemExit(f"Expected PostgreSQL workers using {model} and offline tickets on port 8010.")
+    return config
 
 
-def verify(digest):
-    check_mode("ollama-local", MODEL)
+def verify(digest, *, trace=False):
+    config = check_mode("ollama-local", MODEL)
+    if config.get("expense_tools") != "mcp" or (trace and not config.get("expense_tracing")):
+        raise SystemExit("Restart the updated workers with python -m scripts.live_workers start --trace.")
     for purpose, yen, status, tool in (("Train fare", 6800, "review", "travel"),
                                        ("Software subscription", 13000, "blocked", "software")):
         run = check(purpose, yen, status, timeout=185)
         metrics = validate(run, tool, digest)
+        check_mcp(run, tool)
+        if trace:
+            verify_trace(run, tool)
         print(f"PASS  {purpose}  {status}  {tool}  tokens={metrics['input_tokens']}/"
               f"{metrics['output_tokens']}  server={metrics['server_ms']} ms  model={digest[:12]}")
     claim = {"request_id": str(uuid4()), "purpose": "Train fare", "vendor": "SAMPLE",
@@ -81,15 +89,20 @@ def verify(digest):
     if (run["status"] != "blocked" or [e["tool"] for e in run["trace"]] != ["receipt"]
             or "inference" in run["trace"][0]):
         raise SystemExit("Expected a receipt-only stop.")
+    if trace:
+        verify_trace(run, None)
     print("PASS  Missing receipt stopped before inference. No approvals or payments.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "verify", "offline"])
-    action = parser.parse_args().action
+    parser.add_argument("--trace", action="store_true", help="Include the local Jaeger trace viewer")
+    args = parser.parse_args()
+    action = args.action
+    overlay = TRACING if args.trace else []
     if action == "offline":
-        compose([*BASE, *UP, "--build"])
+        compose([*BASE, *overlay, *UP, "--build"])
         check_mode("deterministic", "naive-bayes")
         print("Offline routing restored for new claims. Existing records are preserved.")
         return
@@ -100,8 +113,8 @@ def main():
         except subprocess.CalledProcessError:
             raise SystemExit("Preflight failed. The running services were not switched. "
                              "Check Docker Desktop and the Mac Ollama service.") from None
-        compose([*LIVE, *UP])
-    verify(digest)
+        compose([*LIVE, *overlay, *UP])
+    verify(digest, trace=args.trace)
 
 
 if __name__ == "__main__":

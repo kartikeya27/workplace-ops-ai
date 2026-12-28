@@ -34,6 +34,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS expense_one_approval
 CREATE INDEX IF NOT EXISTS expense_due ON expense_jobs (signal_after, due_at)
     WHERE status = 'running' AND job <> 'draft';
 CREATE INDEX IF NOT EXISTS expense_history ON expense_jobs (updated_at DESC, id);
+-- Allow older demo volumes to resume without backfilling historical claims.
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS trace_parent text;
 CREATE TABLE IF NOT EXISTS expense_job_events (
     run_id uuid NOT NULL REFERENCES expense_jobs(id) ON DELETE CASCADE,
     version integer NOT NULL,

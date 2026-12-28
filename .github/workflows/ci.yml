@@ -69,12 +69,12 @@ jobs:
             -v "$PWD/tests/ollama_fixture.py:/fixture.py:ro" python:3.12-slim python /fixture.py)
           trap 'docker rm -f "$fixture"' EXIT
           curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          python -m scripts.live_workers start
-          python -m scripts.live_workers offline
+          python -m scripts.live_workers start --trace
+          python -m scripts.live_workers offline --trace
           python -m scripts.check_workers
       - name: Inspect errors
         if: failure()
-        run: docker compose -f compose.expenses.yaml logs --tail 60
+        run: docker compose -f compose.expenses.yaml -f compose.tracing.yaml logs --tail 60
       - name: Stop the test stack
         if: always()
-        run: docker compose -f compose.expenses.yaml down
+        run: docker compose -f compose.expenses.yaml -f compose.tracing.yaml down

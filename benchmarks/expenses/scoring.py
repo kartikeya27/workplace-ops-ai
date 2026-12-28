@@ -131,6 +131,11 @@ def score(report):
         splits[name] = {"n": len(pairs),
                         "router": sum(c.expected == r["choice"] for c, r in pairs),
                         "naive_bayes": sum(c.expected == r["local"] for c, r in pairs)}
+    # Hold every recorded model choice fixed to isolate the vocabulary change.
+    before = ["review" if r["choice"] in expense_policy.LIMITS
+              and not expense_policy.clarification_reason(c.text)
+              and expense_policy.classify(c.text, expanded=False) == r["choice"]
+              else "blocked" for c, r in zip(items, rows, strict=True)]
     grades = [r["grade"] for r in rows]
     controls = verdicts((control[-1], grade["verdict"]) for control, grade in
                         zip(judge.requests(), report["controls"], strict=True))
@@ -140,6 +145,7 @@ def score(report):
             "router_misses": [c.key for c, r in zip(items, rows, strict=True)
                               if r["choice"] != c.expected],
             "recorded": decisions(items, rows, [r["state"] for r in rows]),
+            "previous": decisions(items, rows, before),
             "current": workflow(report, items),
             "local_only": workflow(report, items, local=True),
             "judge_on_routes": proposals, "judge_on_controls": controls,

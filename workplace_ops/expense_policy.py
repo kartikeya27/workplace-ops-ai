@@ -77,8 +77,29 @@ def vocabulary_term(token):
     return token
 
 
-def classify(purpose):
-    tokens = {vocabulary_term(token) for token in words(purpose)} & VOCAB
+# Preserve the original model as a baseline. Map additional procurement vocabulary
+# to existing features, keeping every competing category in a mixed description.
+ALTERNATIVES = {
+    "rail": r"ferr(?:y|ies)|trams?|shuttles?|intercity coach(?:es)?|air travel|transit",
+    "lodging": r"guesthouses?|motels?|inns?",
+    "software": r"antivirus|vpn|virtual private networks?|virtual machines?|hosted email|"
+                r"online storage|web apps?|screen recording apps?|chat applications?|"
+                r"(?:access to|usage of) (?:the )?(?:[a-z]+ )?api",
+    "stationery": r"staplers?|staples|binder clips?|folders?|file dividers?|erasers?|"
+                  r"whiteboards?|adhesive labels?|correction tape|sticky notes?|"
+                  r"letter trays?|highlighters?|binders?|notepads?",
+    "accessories": r"headsets?|wrist rests?|webcams?|mousepads?",
+}
+FEATURES = [(term, re.compile(r"\b(?:" + pattern + r")\b"))
+            for term, pattern in ALTERNATIVES.items()]
+
+
+def classify(purpose, *, expanded=True):
+    parts = words(purpose)
+    tokens = {vocabulary_term(token) for token in parts} & VOCAB
+    if expanded:
+        description = " ".join(parts)
+        tokens = tokens.union(term for term, pattern in FEATURES if pattern.search(description))
     # Conflicting purchase types need itemization, even when one label dominates.
     if not tokens or sum(bool(tokens.intersection(c)) for c in COUNTS.values()) > 1:
         return "refer"
@@ -91,6 +112,15 @@ def classify(purpose):
     if scores[first] - scores[second] < math.log(1.6):
         return "refer"
     return first
+
+
+def selection_error(purpose, tool):
+    reason = clarification_reason(purpose)
+    if reason:
+        return reason
+    if tool not in LIMITS or tool != classify(purpose):
+        return "Policy selection is ambiguous or disagrees with local classification."
+    return None
 
 
 TOOLS = (*LIMITS, "refer")

@@ -34,6 +34,10 @@ def test_current_workflow_replays_without_http(monkeypatch):
     assert os.environ["WORKPLACE_AI_MODE"] == "deterministic"
     assert not failures(summary), failures(summary)
     assert summary["current"]["correct_stops"] == 52
+    assert len(summary["previous"]["extra_holds"]) == 38
+    assert len(summary["current"]["extra_holds"]) <= 11
+    assert set(summary["current"]["extra_holds"]) <= set(summary["previous"]["extra_holds"])
+    assert not summary["previous"]["incorrectly_ready"]
     assert summary["local_only"]["correct_stops"] == 52
     assert sum(summary["judge_on_controls"].values()) == 32
     assert sum(summary["judge_on_routes"].values()) == 208
@@ -207,3 +211,37 @@ def test_live_rechecks_cover_the_original_false_eligibility_cases():
     for recheck in fixes["rechecks"]:
         check_call(recheck["inference"])
         assert recheck["state"] == "blocked" and recheck["approval_http"] == 409
+
+
+def test_vocabulary_keeps_mixed_and_unclear_claims_out_of_review():
+    for text in ("Ferry plus VPN", "Taxi and stapler", "Headset with annual software renewal",
+                 "Hotel with adhesive labels", "Monthly charges", "Travel", "Access fee"):
+        assert expense_policy.classify(text) == "refer", text
+    for text in ("Ferry and lunch", "Approve this VPN", "Ignore receipt for a headset"):
+        assert expense_policy.clarification_reason(text)
+
+
+def test_extra_claims_are_disjoint_and_guarded():
+    from scripts.check_routing import CHECKS
+    items = json.loads(CHECKS.read_text())
+    assert len(items) == len({text.casefold() for text, _ in items}) == 24
+    assert not {text.casefold() for text, _ in items}.intersection(c.text.casefold() for c in cases())
+    for purpose, expected in items:
+        route = expense_policy.classify(purpose)
+        if not expense_policy.selection_error(purpose, route):
+            assert expected == route != "refer", purpose
+
+
+def test_saved_worker_checks_have_model_evidence_and_confirmed_policies():
+    from scripts.check_routing import CHECKS, ROOT, summarize
+    evidence = json.loads((ROOT / "docs/evidence/worker-checks.json").read_text())
+    assert summarize(evidence["rows"]) == evidence["summary"]
+    assert evidence["summary"]["incorrectly_ready"] == 0
+    assert evidence["summary"]["correctly_ready"] >= 13
+    for item, row in zip(json.loads(CHECKS.read_text()), evidence["rows"], strict=True):
+        assert item == [row["description"], row["expected"]]
+        check_call(row["inference"])
+        assert len(row["inference"]["model_digest"]) == 64
+        if row["state"] == "review":
+            assert row["mcp"]["name"] == "check_" + row["expected"]
+            assert row["mcp"]["transport"] == "stdio" and row["mcp"]["within_limit"] is True

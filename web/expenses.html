@@ -50,17 +50,18 @@
         </form>
         <details><summary>How the checks work</summary>
           <p>Each claim needs a receipt reference and a unique vendor and receipt pair. The policy tool checks a fictional limit of ¥20,000 for travel, ¥12,000 for software or ¥5,000 for supplies.</p>
-          <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. Receipt images and payments are outside this demo.</p>
+          <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. With MCP, a read-only tool checks the amount against the selected limit. The app rechecks the rule locally. Receipt images and payments are outside this demo.</p>
         </details>
       </section>
       <section class="panel evidence" aria-live="polite">
         <div class="evidence-title"><span class="eyebrow">02 / Evidence</span><span id="revision"></span></div>
-        <h2 id="status">Ready to begin</h2>
+        <h2 id="status" tabindex="-1">Ready to begin</h2>
         <p id="summary">Run the sample claim to see the checks and the selected policy.</p>
         <div id="queue" hidden>
           <strong id="job-status"></strong>
           <span id="attempts"></span>
-          <a id="events" target="_blank" rel="noopener">View audit events ↗</a>
+          <a id="trace-link" target="_blank" rel="noopener noreferrer" hidden>Open trace ↗</a>
+          <a id="events" target="_blank" rel="noopener">Audit log ↗</a>
         </div>
         <ol id="trace"></ol>
         <div id="idle">

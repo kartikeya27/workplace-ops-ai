@@ -4,11 +4,13 @@ import os
 import time
 from uuid import UUID, uuid4
 
+from opentelemetry.trace import SpanKind, StatusCode
 import psycopg
 from psycopg.types.json import Jsonb
 import redis
 
-from .. import expense_graph as graph
+from .. import expense_graph as graph, expense_policy as policy
+from .telemetry import span
 from .ledger import Ledger, duplicate, event, public
 
 LOG = logging.getLogger("expenses.worker")
@@ -21,13 +23,32 @@ class StaleLease(Exception):
     """Another worker, cancellation or the deadline superseded this result."""
 
 
+def select_policy(run):
+    with span("worker", "expense.select", planner=run["planner"]) as activity:
+        tool, metrics = policy.choose(run)
+        activity.set_attribute("tool", tool)
+        for key in ("input_tokens", "output_tokens", "server_ms"):
+            if key in metrics:
+                activity.set_attribute(key, metrics[key])
+        if "error" in metrics:
+            activity.set_status(StatusCode.ERROR)
+        return tool, metrics
+
+
 class Worker:
     def __init__(self, ledger, client, *, queue=READY, lease_seconds=LEASE_SECONDS):
         self.ledger = ledger
         self.redis = client
         self.queue = queue
         self.lease_seconds = lease_seconds
-        self.workflow = graph.compile_graph(self.checkpoint)
+        mode = os.getenv("WORKPLACE_EXPENSE_TOOLS", "native")
+        if mode not in ("native", "mcp"):
+            raise ValueError("Choose native or mcp for WORKPLACE_EXPENSE_TOOLS")
+        self.policies = None
+        if mode == "mcp":
+            from .policy_client import PolicyClient
+            self.policies = PolicyClient()
+        self.workflow = graph.compile_graph(self.checkpoint, choose=select_policy)
 
     def dispatch(self):
         """Sweep expired work and issue bounded, repeatable notifications.
@@ -88,11 +109,27 @@ class Worker:
             if not row:
                 return None
             event(db, row, "recovered" if row.pop("recovered") else "acquired")
-            return {"run": public(row), "lease": str(token), "remaining": 3}
+            return {"run": public(row), "lease": str(token), "remaining": 3,
+                    "trace_parent": row["trace_parent"]}
 
     def checkpoint(self, state, tool):
+        with span("worker", "expense." + tool) as activity:
+            result = self._persist_check(state, tool)
+            activity.set_attribute("result", result["status"])
+            if result["job"] in ("retry_wait", "failed"):
+                activity.set_status(StatusCode.ERROR)
+            return result
+
+    def _persist_check(self, state, tool):
         """Commit one graph step with its audit event and next scheduling decision."""
         previous = state["run"]
+        mcp = None
+        if tool in policy.LIMITS and not policy.selection_error(previous["purpose"], tool):
+            if self.policies is not None:
+                # Do not hold a database lock while waiting for the policy server.
+                mcp = self.policies.check(tool, previous["yen"])
+            elif previous["trace"][-1].get("mcp", {}).get("error"):
+                mcp = {"error": "disabled", "name": "check_" + tool}
         with self.ledger.connect() as db:
             row = db.execute("""SELECT * FROM expense_jobs WHERE id=%s AND version=%s
                 AND lease=%s AND job='active' AND lease_until > clock_timestamp() FOR UPDATE""",
@@ -100,16 +137,18 @@ class Worker:
             if row is None:
                 raise StaleLease()
             run = public(row)
-            status, detail = graph.record_step(state, tool, run,
+            status, detail = graph.record_step(state, tool, run, mcp=mcp,
                                                duplicate_found=tool == "ledger" and duplicate(db, run))
             delay = 0
-            if tool == "planner_error":
+            if tool == "planner_error" or (mcp and "error" in mcp):
                 if status == "running" and run["attempts"] < graph.MAX_ATTEMPTS:
                     delay = 2 ** (run["attempts"] - 1)
                     job = "retry_wait"
                     detail = f"Checks saved. Retrying in {delay} seconds."
                 else:
-                    status, job, detail = "blocked", "failed", "Model unavailable. Review manually."
+                    status, job = "blocked", "failed"
+                    detail = ("MCP policy check failed. Review manually." if mcp
+                              else "Model unavailable. Review manually.")
             else:
                 job = "active" if status == "running" else "complete"
             active = job == "active"
@@ -124,17 +163,26 @@ class Worker:
                  self.lease_seconds, run["id"], state["lease"])).fetchone()
             if saved is None:
                 raise StaleLease()
-            event(db, saved, "retry_scheduled" if delay else tool)
+            action = "mcp_error" if mcp and "error" in mcp else tool
+            event(db, saved, "retry_scheduled" if delay else action)
             return public(saved)
 
     def deliver(self, run_id):
         state = self.acquire(run_id)
         if state is None:
             return None
-        try:
-            return self.workflow.invoke(state, config={"recursion_limit": 10})["run"]
-        except StaleLease:
-            return None
+        parent = state.pop("trace_parent")
+        with span("worker", "expense.process", parent={"traceparent": parent} if parent else {},
+                  kind=SpanKind.CONSUMER, attempt=state["run"]["attempts"]) as activity:
+            try:
+                result = self.workflow.invoke(state, config={"recursion_limit": 10})["run"]
+            except StaleLease:
+                activity.set_attribute("job", "stale")
+                return None
+            activity.set_attribute("job", result["job"])
+            if result["job"] in ("retry_wait", "failed"):
+                activity.set_status(StatusCode.ERROR)
+            return result
 
     def tick(self, *, wait=True):
         self.dispatch()

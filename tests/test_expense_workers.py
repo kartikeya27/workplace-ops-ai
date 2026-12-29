@@ -914,7 +914,7 @@ def test_erp_outbox_atomic_approval_and_idempotent_recovery(stack, monkeypatch, 
             return None if item is None else item["reference"]
 
         def post(self, payload):
-            return store.post(ERPEntry.model_validate(payload))["reference"]
+            return store.post(ERPEntry.model_validate_json(__import__('json').dumps(payload)))["reference"]
 
     sync = ERPSync(north, Client())
     assert sync.tick() is True
@@ -950,7 +950,7 @@ def test_erp_sync_failed_post_retries_without_duplicate(stack, tmp_path):
             return None if result is None else result["reference"]
 
         def post(self, payload):
-            reference = store.post(ERPEntry.model_validate(payload))["reference"]
+            reference = store.post(ERPEntry.model_validate_json(__import__('json').dumps(payload)))["reference"]
             if self.fail_once:
                 self.fail_once = False
                 raise TimeoutError("Response lost after ERP commit.")

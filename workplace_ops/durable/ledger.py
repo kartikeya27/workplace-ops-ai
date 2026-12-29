@@ -334,6 +334,24 @@ class Ledger:
                     VALUES (%s,%s,%s)""", (row["id"], self.tenant, Jsonb(payload)))
             return public(row)
 
+    def erp_status(self, run_id):
+        """Only reveal ERP status after the caller can read this tenant's claim."""
+        claim = self.read(run_id)
+        if claim["status"] != "approved":
+            return {"state": "not_applicable", "reference": None, "attempts": 0}
+        if not self.tenant:
+            return {"state": "not_exported", "reference": None, "attempts": 0}
+        with self.connect() as db:
+            row = db.execute("""SELECT state, erp_reference, attempts, last_error
+                FROM expense_erp_outbox WHERE claim_id=%s AND tenant=%s""",
+                             (run_id, self.tenant)).fetchone()
+            if not row:
+                return {"state": "not_exported", "reference": None, "attempts": 0}
+            return {"state": row["state"], "reference": row["erp_reference"],
+                    "attempts": row["attempts"],
+                    "last_error": row["last_error"] if self.actor and
+                    self.actor.role in {"reviewer", "administrator"} else None}
+
     def history(self):
         with self.connect() as db:
             return db.execute("SELECT id,vendor,receipt,yen,status,job,version,owner_sub,owner_name,correction_id "

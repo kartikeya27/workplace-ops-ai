@@ -214,6 +214,10 @@ def create_app(ledgers=None):
             "travel": body.travel, "software": body.software, "supplies": body.supplies
         })
 
+    @app.get("/api/erp-status/{run_id}")
+    def erp_status(run_id: __import__("uuid").UUID, db=Depends(scoped)):
+        return invoke(db.erp_status, run_id)
+
     @app.get("/api/receipts/sample.png")
     def sample_receipt(db=Depends(scoped)):
         invoke(db.require_submitter)

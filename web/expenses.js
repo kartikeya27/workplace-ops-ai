@@ -368,9 +368,9 @@ function display(run) {
   el('erp-status-box').hidden = run.status !== 'approved';
   if (run.status === 'approved') {
     el('erp-status-text').textContent = 'Checking local ERP status…';
-    void refreshERP(run);
   }
   current = run;
+  if (run.status === 'approved') void refreshERP(run);
   previewing = false;
   comparison(run, run.receipt_scan, run.receipt_checks);
   showCorrection(run);

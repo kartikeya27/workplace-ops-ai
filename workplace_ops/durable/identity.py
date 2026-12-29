@@ -219,6 +219,14 @@ def create_app(ledgers=None):
     def erp_status(run_id: UUID, db=Depends(scoped)):
         return invoke(db.erp_status, run_id)
 
+    @app.get("/api/erp-status/{run_id}/events")
+    def erp_events(run_id: UUID, db=Depends(scoped)):
+        return invoke(db.erp_events, run_id)
+
+    @app.post("/api/erp-status/{run_id}/retry")
+    def erp_retry(run_id: UUID, db=Depends(scoped)):
+        return invoke(db.retry_erp, run_id)
+
     @app.get("/api/receipts/sample.png")
     def sample_receipt(db=Depends(scoped)):
         invoke(db.require_submitter)

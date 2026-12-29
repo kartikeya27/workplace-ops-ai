@@ -326,7 +326,60 @@ class Ledger:
                  self.actor.name if self.actor and status != "blocked" else None,
                  "cancelled" if status == "cancelled" else "complete", run_id)).fetchone()
             event(db, row, status, self.actor)
+            if status == "approved" and self.tenant and self.actor:
+                payload = {"claim_id": str(row["id"]), "tenant": self.tenant,
+                           "vendor": row["vendor"], "receipt": row["receipt"],
+                           "yen": row["yen"], "currency": "JPY"}
+                db.execute("""INSERT INTO expense_erp_outbox (claim_id,tenant,payload)
+                    VALUES (%s,%s,%s)""", (row["id"], self.tenant, Jsonb(payload)))
             return public(row)
+
+    def erp_status(self, run_id):
+        """Only reveal ERP status after the caller can read this tenant's claim."""
+        claim = self.read(run_id)
+        if claim["status"] != "approved":
+            return {"state": "not_applicable", "reference": None, "attempts": 0}
+        if not self.tenant:
+            return {"state": "not_exported", "reference": None, "attempts": 0}
+        with self.connect() as db:
+            row = db.execute("""SELECT state, erp_reference, attempts, last_error
+                FROM expense_erp_outbox WHERE claim_id=%s AND tenant=%s""",
+                             (run_id, self.tenant)).fetchone()
+            if not row:
+                return {"state": "not_exported", "reference": None, "attempts": 0}
+            return {"state": row["state"], "reference": row["erp_reference"],
+                    "attempts": row["attempts"],
+                    "last_error": row["last_error"] if self.actor and
+                    self.actor.role in {"reviewer", "administrator"} else None}
+
+    def retry_erp(self, run_id):
+        """Only an organization administrator can retry an escalated export."""
+        if not self.actor or self.actor.role != "administrator" or not self.tenant:
+            raise PermissionError("Only the organization administrator may retry ERP sync.")
+        self.read(run_id)  # Verify tenant-scoped visibility before any update.
+        with self.connect() as db:
+            row = db.execute("""UPDATE expense_erp_outbox
+                SET state='pending', attempts=0, due_at=now(), last_error=NULL
+                WHERE claim_id=%s AND tenant=%s AND state='manual_review'
+                RETURNING claim_id""", (run_id, self.tenant)).fetchone()
+            if row is None:
+                raise ValueError("Only an escalated ERP export may be retried.")
+            db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
+                VALUES (%s,'manual_retry',%s)""",
+                (run_id, "Administrator " + self.actor.name + " requested a new attempt."))
+        return self.erp_status(run_id)
+
+    def erp_events(self, run_id):
+        """Audit events are visible only to authorized reviewers and administrators."""
+        if not self.actor or self.actor.role not in {"reviewer", "administrator"}:
+            raise PermissionError("Reviewer access required.")
+        self.read(run_id)
+        with self.connect() as db:
+            return db.execute("""SELECT action,detail,happened_at
+                FROM expense_erp_events WHERE claim_id=%s
+                  AND EXISTS (SELECT 1 FROM expense_erp_outbox
+                              WHERE claim_id=%s AND tenant=%s)
+                ORDER BY happened_at,id""", (run_id, run_id, self.tenant)).fetchall()
 
     def history(self):
         with self.connect() as db:

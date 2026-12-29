@@ -8,6 +8,7 @@ from secrets import compare_digest, token_urlsafe
 from threading import Lock
 from time import time
 from urllib.parse import urlencode
+from uuid import UUID
 
 from cachetools import TTLCache
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -213,6 +214,18 @@ def create_app(ledgers=None):
         return invoke(db.update_policy, body.version, {
             "travel": body.travel, "software": body.software, "supplies": body.supplies
         })
+
+    @app.get("/api/erp-status/{run_id}")
+    def erp_status(run_id: UUID, db=Depends(scoped)):
+        return invoke(db.erp_status, run_id)
+
+    @app.get("/api/erp-status/{run_id}/events")
+    def erp_events(run_id: UUID, db=Depends(scoped)):
+        return invoke(db.erp_events, run_id)
+
+    @app.post("/api/erp-status/{run_id}/retry")
+    def erp_retry(run_id: UUID, db=Depends(scoped)):
+        return invoke(db.retry_erp, run_id)
 
     @app.get("/api/receipts/sample.png")
     def sample_receipt(db=Depends(scoped)):

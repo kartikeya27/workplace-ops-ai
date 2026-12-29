@@ -882,3 +882,122 @@ def test_policy_isolation_and_admin_http_permissions(stack, monkeypatch):
                                       "software": 12000, "supplies": 5000}).json()["version"] == 2
         assert sam.get(path).json()["travel_yen"] == 7000
         assert zoe.get(path).json()["travel_yen"] == 9000
+
+
+def test_erp_outbox_atomic_approval_and_idempotent_recovery(stack, monkeypatch, tmp_path):
+    """No ERP record before approval; a lost response cannot create duplicates."""
+    from workplace_ops.durable.erp import ERPEntry, LocalERP
+    from workplace_ops.durable.erp_sync import ERPSync
+    from workplace_ops.durable.ledger import Account
+
+    base, expense_worker = stack
+    north = Ledger(base._dsn, tenant="north")
+    alice = north.as_user(Account("employee-a", "alice", "employee", "north"))
+    reviewer = north.as_user(Account("reviewer-r", "riley", "reviewer", "north"))
+    run = alice.submit(uuid4(), claim(receipt="ERP-9001"))
+    with north.connect() as db:
+        assert db.execute("SELECT count(*) AS n FROM expense_erp_outbox").fetchone()["n"] == 0
+    reviewed = expense_worker.deliver(run["id"])
+    assert reviewed["status"] == "review"
+    approved = reviewer.decide(run["id"], reviewed["version"], "approve", "riley")
+    assert approved["status"] == "approved"
+    with north.connect() as db:
+        row = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                         (run["id"],)).fetchone()
+        assert row["tenant"] == "north" and row["state"] == "pending"
+
+    store = LocalERP(tmp_path / "erp.sqlite")
+
+    class Client:
+        def lookup(self, tenant, claim_id):
+            item = store.read(tenant, claim_id)
+            return None if item is None else item["reference"]
+
+        def post(self, payload):
+            return store.post(ERPEntry.model_validate_json(__import__('json').dumps(payload)))["reference"]
+
+    sync = ERPSync(north, Client())
+    assert sync.tick() is True
+    assert sync.tick() is False
+    record = store.read("north", run["id"])
+    with north.connect() as db:
+        saved = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                           (run["id"],)).fetchone()
+        assert saved["state"] == "synchronized"
+        assert saved["erp_reference"] == record["reference"]
+
+
+def test_erp_sync_failed_post_retries_without_duplicate(stack, tmp_path):
+    from workplace_ops.durable.erp import ERPEntry, LocalERP
+    from workplace_ops.durable.erp_sync import ERPSync
+    from workplace_ops.durable.ledger import Account
+
+    base, expense_worker = stack
+    north = Ledger(base._dsn, tenant="north")
+    alice = north.as_user(Account("employee-a", "alice", "employee", "north"))
+    reviewer = north.as_user(Account("reviewer-r", "riley", "reviewer", "north"))
+    run = alice.submit(uuid4(), claim(receipt="ERP-9002"))
+    reviewed = expense_worker.deliver(run["id"])
+    reviewer.decide(run["id"], reviewed["version"], "approve", "riley")
+    store = LocalERP(tmp_path / "erp.sqlite")
+
+    class UncertainClient:
+        def __init__(self):
+            self.fail_once = True
+
+        def lookup(self, tenant, claim_id):
+            result = store.read(tenant, claim_id)
+            return None if result is None else result["reference"]
+
+        def post(self, payload):
+            reference = store.post(ERPEntry.model_validate_json(__import__('json').dumps(payload)))["reference"]
+            if self.fail_once:
+                self.fail_once = False
+                raise TimeoutError("Response lost after ERP commit.")
+            return reference
+
+    sync = ERPSync(north, UncertainClient())
+    assert sync.tick() is True
+    with north.connect() as db:
+        db.execute("UPDATE expense_erp_outbox SET due_at=now() WHERE claim_id=%s", (run["id"],))
+    assert sync.tick() is True
+    assert store.read("north", run["id"]) is not None
+    with north.connect() as db:
+        row = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                         (run["id"],)).fetchone()
+        assert row["attempts"] == 2 and row["state"] == "synchronized"
+
+
+def test_erp_status_permissions_manual_retry_and_audit(stack, monkeypatch):
+    """Tenant visibility, reviewer audit, and admin-only recovery are enforced."""
+    db, worker = stack
+    with isolated_stack("south") as (south, _):
+        north = Ledger(db._dsn, tenant="north")
+        _, login = signed_app({"north": north, "south": south}, monkeypatch)
+        alice, riley, sam, zoe = map(login, ("alice", "riley", "sam", "zoe"))
+        payload = dict(request_id=str(uuid4()), **claim(receipt="ERP-AUDIT-91"))
+        run = alice.post("/api/expenses", json=payload).json()
+        review = worker.deliver(run["id"])
+        assert review["status"] == "review"
+        approved = riley.post("/api/expenses/" + run["id"] + "/decision",
+                              json={"action": "approve", "version": review["version"]})
+        assert approved.status_code == 200
+        url = "/api/erp-status/" + run["id"]
+        assert alice.get(url).json()["state"] == "pending"
+        assert zoe.get(url).status_code == 404
+        assert alice.get(url + "/events").status_code == 403
+        assert riley.get(url + "/events").json() == []
+        with north.connect() as conn:
+            conn.execute("""UPDATE expense_erp_outbox
+                SET state='manual_review', attempts=6, last_error='demo unavailable'
+                WHERE claim_id=%s""", (run["id"],))
+        assert alice.post(url + "/retry").status_code == 403
+        # Cross-tenant claims are intentionally indistinguishable from missing claims.
+        assert zoe.post(url + "/retry").status_code == 404
+        retried = sam.post(url + "/retry")
+        assert retried.status_code == 200 and retried.json()["state"] == "pending"
+        assert retried.json()["attempts"] == 0
+        assert sam.post(url + "/retry").status_code == 409
+        events = sam.get(url + "/events").json()
+        assert [event["action"] for event in events] == ["manual_retry"]
+        assert "Administrator" in events[0]["detail"]

@@ -84,3 +84,30 @@ INSERT INTO expense_policy_versions(version,travel_yen,software_yen,supplies_yen
 VALUES (1,20000,12000,5000,'demo-default')
 ON CONFLICT(version) DO NOTHING;
 ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS policy_snapshot jsonb;
+
+-- New signed-in approvals only; historical claims are not exported automatically.
+CREATE TABLE IF NOT EXISTS expense_erp_outbox (
+    claim_id uuid PRIMARY KEY REFERENCES expense_jobs(id),
+    tenant text NOT NULL CHECK (tenant IN ('north','south')),
+    payload jsonb NOT NULL,
+    state text NOT NULL DEFAULT 'pending'
+        CHECK (state IN ('pending','synchronized','manual_review')),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    due_at timestamptz NOT NULL DEFAULT now(),
+    erp_reference text,
+    last_error text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((state = 'synchronized') = (erp_reference IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS expense_erp_due ON expense_erp_outbox(due_at)
+    WHERE state = 'pending';
+
+CREATE TABLE IF NOT EXISTS expense_erp_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    claim_id uuid NOT NULL REFERENCES expense_erp_outbox(claim_id),
+    happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    action text NOT NULL,
+    detail text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS expense_erp_event_history
+    ON expense_erp_events(claim_id,happened_at DESC);

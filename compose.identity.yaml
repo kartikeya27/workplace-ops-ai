@@ -34,6 +34,49 @@ services:
         condition: service_healthy
       queue:
         condition: service_healthy
+  erp:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      target: worker
+    command: ["python", "-m", "uvicorn", "workplace_ops.durable.erp:create_app",
+              "--factory", "--host", "0.0.0.0", "--port", "8099", "--no-access-log"]
+    environment:
+      WORKPLACE_ERP_SQLITE: /data/erp.sqlite
+      WORKPLACE_ERP_TOKEN_NORTH: &erp_north_token local-simulator-north-token
+      WORKPLACE_ERP_TOKEN_SOUTH: &erp_south_token local-simulator-south-token
+    volumes:
+      - erp_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8099/health',timeout=3).read()"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  erp-north:
+    extends: {file: compose.expenses.yaml, service: worker}
+    command: ["python", "-m", "workplace_ops.durable.erp_sync"]
+    environment:
+      WORKPLACE_EXPENSE_TENANT: north
+      WORKPLACE_ERP_URL: http://erp:8099
+      WORKPLACE_ERP_TOKEN: *erp_north_token
+    depends_on:
+      ledger:
+        condition: service_healthy
+      erp:
+        condition: service_healthy
+  erp-south:
+    extends: {file: compose.expenses.yaml, service: worker}
+    command: ["python", "-m", "workplace_ops.durable.erp_sync"]
+    environment:
+      WORKPLACE_EXPENSE_TENANT: south
+      WORKPLACE_PG_DSN: *south_dsn
+      WORKPLACE_ERP_URL: http://erp:8099
+      WORKPLACE_ERP_TOKEN: *erp_south_token
+    depends_on:
+      ledger-south:
+        condition: service_healthy
+      erp:
+        condition: service_healthy
   identity:
     image: quay.io/keycloak/keycloak:26.6.3
     command: ["start-dev", "--import-realm", "--hostname=http://localhost:8188"]
@@ -77,3 +120,4 @@ services:
 volumes:
   ledger_data:
   south_data:
+  erp_data:

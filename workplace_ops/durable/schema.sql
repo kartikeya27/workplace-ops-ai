@@ -68,3 +68,19 @@ ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS receipt_scan jsonb;
 -- A blocked original keeps its evidence and can point to just one replacement.
 ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS correction_id uuid
     REFERENCES expense_jobs(id) CHECK (correction_id <> id);
+
+
+-- Every organization has a local, monotonically versioned policy history.
+-- Existing demo claims without a snapshot retain the original demonstration limits.
+CREATE TABLE IF NOT EXISTS expense_policy_versions (
+    version integer PRIMARY KEY CHECK(version > 0),
+    travel_yen integer NOT NULL CHECK(travel_yen BETWEEN 1 AND 10000000),
+    software_yen integer NOT NULL CHECK(software_yen BETWEEN 1 AND 10000000),
+    supplies_yen integer NOT NULL CHECK(supplies_yen BETWEEN 1 AND 10000000),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by text NOT NULL
+);
+INSERT INTO expense_policy_versions(version,travel_yen,software_yen,supplies_yen,updated_by)
+VALUES (1,20000,12000,5000,'demo-default')
+ON CONFLICT(version) DO NOTHING;
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS policy_snapshot jsonb;

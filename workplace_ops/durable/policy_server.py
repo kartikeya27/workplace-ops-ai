@@ -21,33 +21,33 @@ class Assessment(BaseModel):
     within_limit: bool
 
 
-def assess(category, amount_yen, ctx):
+def assess(category, amount_yen, limit_yen, ctx):
     meta = ctx.request_context.meta
     header = getattr(meta, "traceparent", None)
     parent = {"traceparent": header} if isinstance(header, str) else {}
     with span("policies", "policy.check", parent=parent, kind=SpanKind.SERVER,
               category=category) as activity:
-        limit = LIMITS[category]
+        limit = limit_yen
         activity.set_attribute("within_limit", amount_yen <= limit)
         return Assessment(category=category, limit_yen=limit, within_limit=amount_yen <= limit)
 
 
 @server.tool(annotations=READ)
-def check_travel(amount_yen: Yen, ctx: Context) -> Assessment:
+def check_travel(amount_yen: Yen, limit_yen: Yen, ctx: Context) -> Assessment:
     """Compare a travel expense to the fictional travel limit in whole yen."""
-    return assess("travel", amount_yen, ctx)
+    return assess("travel", amount_yen, limit_yen, ctx)
 
 
 @server.tool(annotations=READ)
-def check_software(amount_yen: Yen, ctx: Context) -> Assessment:
+def check_software(amount_yen: Yen, limit_yen: Yen, ctx: Context) -> Assessment:
     """Compare a software expense to the fictional license limit in whole yen."""
-    return assess("software", amount_yen, ctx)
+    return assess("software", amount_yen, limit_yen, ctx)
 
 
 @server.tool(annotations=READ)
-def check_supplies(amount_yen: Yen, ctx: Context) -> Assessment:
+def check_supplies(amount_yen: Yen, limit_yen: Yen, ctx: Context) -> Assessment:
     """Compare office supplies to the fictional supplies limit in whole yen."""
-    return assess("supplies", amount_yen, ctx)
+    return assess("supplies", amount_yen, limit_yen, ctx)
 
 
 if __name__ == "__main__":

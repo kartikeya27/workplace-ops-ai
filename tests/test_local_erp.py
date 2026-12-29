@@ -36,7 +36,8 @@ def test_conflict_and_tenant_isolation(tmp_path):
 
 
 def test_requires_service_token(tmp_path, monkeypatch):
-    monkeypatch.setenv("WORKPLACE_ERP_TOKEN", "local-test-secret")
+    monkeypatch.setenv("WORKPLACE_ERP_TOKEN_NORTH", "local-test-secret")
+    monkeypatch.setenv("WORKPLACE_ERP_TOKEN_SOUTH", "local-test-south")
     app = create_app(LocalERP(tmp_path / "erp.sqlite"))
     claim = payload()
     with TestClient(app) as api:
@@ -46,5 +47,7 @@ def test_requires_service_token(tmp_path, monkeypatch):
         assert good.status_code == 200 and good.json()["created"]
         assert api.post("/entries", json=claim, headers={"X-ERP-Token": "local-test-secret"}).json()["created"] is False
         assert api.get("/entries/south/" + claim["claim_id"],
-                       headers={"X-ERP-Token": "local-test-secret"}).status_code == 404
+                       headers={"X-ERP-Token": "local-test-secret"}).status_code == 403
+        assert api.get("/entries/south/" + claim["claim_id"],
+                       headers={"X-ERP-Token": "local-test-south"}).status_code == 404
 

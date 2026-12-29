@@ -882,3 +882,87 @@ def test_policy_isolation_and_admin_http_permissions(stack, monkeypatch):
                                       "software": 12000, "supplies": 5000}).json()["version"] == 2
         assert sam.get(path).json()["travel_yen"] == 7000
         assert zoe.get(path).json()["travel_yen"] == 9000
+
+
+def test_erp_outbox_atomic_approval_and_idempotent_recovery(stack, monkeypatch, tmp_path):
+    """No ERP record before approval; a lost response cannot create duplicates."""
+    from workplace_ops.durable.erp import ERPEntry, LocalERP
+    from workplace_ops.durable.erp_sync import ERPSync
+    from workplace_ops.durable.ledger import Account
+
+    base, expense_worker = stack
+    north = Ledger(base._dsn, tenant="north")
+    alice = north.as_user(Account("employee-a", "alice", "employee", "north"))
+    reviewer = north.as_user(Account("reviewer-r", "riley", "reviewer", "north"))
+    run = alice.submit(uuid4(), claim(receipt="ERP-9001"))
+    with north.connect() as db:
+        assert db.execute("SELECT count(*) AS n FROM expense_erp_outbox").fetchone()["n"] == 0
+    reviewed = expense_worker.deliver(run["id"])
+    assert reviewed["status"] == "review"
+    approved = reviewer.decide(run["id"], reviewed["version"], "approve", "riley")
+    assert approved["status"] == "approved"
+    with north.connect() as db:
+        row = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                         (run["id"],)).fetchone()
+        assert row["tenant"] == "north" and row["state"] == "pending"
+
+    store = LocalERP(tmp_path / "erp.sqlite")
+
+    class Client:
+        def lookup(self, tenant, claim_id):
+            item = store.read(tenant, claim_id)
+            return None if item is None else item["reference"]
+
+        def post(self, payload):
+            return store.post(ERPEntry.model_validate(payload))["reference"]
+
+    sync = ERPSync(north, Client())
+    assert sync.tick() is True
+    assert sync.tick() is False
+    record = store.read("north", run["id"])
+    with north.connect() as db:
+        saved = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                           (run["id"],)).fetchone()
+        assert saved["state"] == "synchronized"
+        assert saved["erp_reference"] == record["reference"]
+
+
+def test_erp_sync_failed_post_retries_without_duplicate(stack, tmp_path):
+    from workplace_ops.durable.erp import ERPEntry, LocalERP
+    from workplace_ops.durable.erp_sync import ERPSync
+    from workplace_ops.durable.ledger import Account
+
+    base, expense_worker = stack
+    north = Ledger(base._dsn, tenant="north")
+    alice = north.as_user(Account("employee-a", "alice", "employee", "north"))
+    reviewer = north.as_user(Account("reviewer-r", "riley", "reviewer", "north"))
+    run = alice.submit(uuid4(), claim(receipt="ERP-9002"))
+    reviewed = expense_worker.deliver(run["id"])
+    reviewer.decide(run["id"], reviewed["version"], "approve", "riley")
+    store = LocalERP(tmp_path / "erp.sqlite")
+
+    class UncertainClient:
+        def __init__(self):
+            self.fail_once = True
+
+        def lookup(self, tenant, claim_id):
+            result = store.read(tenant, claim_id)
+            return None if result is None else result["reference"]
+
+        def post(self, payload):
+            reference = store.post(ERPEntry.model_validate(payload))["reference"]
+            if self.fail_once:
+                self.fail_once = False
+                raise TimeoutError("Response lost after ERP commit.")
+            return reference
+
+    sync = ERPSync(north, UncertainClient())
+    assert sync.tick() is True
+    with north.connect() as db:
+        db.execute("UPDATE expense_erp_outbox SET due_at=now() WHERE claim_id=%s", (run["id"],))
+    assert sync.tick() is True
+    assert store.read("north", run["id"]) is not None
+    with north.connect() as db:
+        row = db.execute("SELECT * FROM expense_erp_outbox WHERE claim_id=%s",
+                         (run["id"],)).fetchone()
+        assert row["attempts"] == 2 and row["state"] == "synchronized"

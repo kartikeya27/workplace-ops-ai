@@ -709,3 +709,132 @@ def test_discrepancy_stops_before_inference_and_at_decision(stack, monkeypatch, 
     # A stale review state cannot override a failed receipt comparison.
     stale = {**run, "status": "review", "trace": [{"tool":"travel","ok":True}]}
     assert expenses.decision(stale, run["version"], "approve", "2")[0] == "blocked"
+
+
+def scanned_claim(owner, worker, *, printed=None, **changes):
+    from datetime import date
+
+    fields = {"vendor": "DEMO", "receipt": "T1", "purchase_date": "2026-12-15", "yen": 1000}
+    scan = owner.save_scan({"fields": {**fields, **(printed or {})}, "elapsed_ms": 9})
+    data = claim(scan_id=scan["scan_id"], purchase_date=date(2026, 12, 15), **changes)
+    return worker.deliver(owner.submit(uuid4(), data)["id"])
+
+
+def test_receipt_correction_is_owner_only_and_rechecks_saved_fields(stack, monkeypatch):
+    from workplace_ops.durable.ledger import Account
+
+    db, worker = stack
+    north = Ledger(db._dsn, tenant="north")
+    with isolated_stack("south") as (south, _):
+        _, login = signed_app({"north": north, "south": south}, monkeypatch)
+        alice, ben, maya, riley, sam = map(login, ("alice", "ben", "maya", "riley", "sam"))
+        owner = north.as_user(Account("subject-alice", "alice", "employee", "north"))
+        original = scanned_claim(owner, worker, yen=1100, vendor="WRONG", receipt="T2",
+                                 printed={"purchase_date": "2026-12-14"})
+        assert set(original["correction_fields"]) == {"vendor", "yen", "receipt", "purchase_date"}
+        base = "/api/expenses/"
+        path = base + original["id"]
+        url = path + "/correct"
+        version = {"version": original["version"]}
+        for other in (ben, maya, riley):
+            assert other.post(url, json=version).status_code == 404
+        assert sam.post(url, json=version).status_code == 403
+        assert alice.post(url, json=version, headers={"X-Expense-CSRF": ""}).status_code == 403
+        assert alice.post(url, json={"version": 0}).status_code == 409
+        for extra in ({"yen": 1}, {"owner_sub": "ben"}, {"correction_id": str(uuid4())}):
+            assert alice.post(url, json={**version, **extra}).status_code == 422
+        # After a restart only the original job's snapshot is available.
+        with db.connect() as conn:
+            conn.execute("DELETE FROM expense_receipt_scans")
+        north.initialize()
+        response = alice.post(url, json=version).json()
+        assert response["outcome"] == "queued"
+        target = response["claim"]
+        assert target["id"] != original["id"] and target["trace"] == [] and target["version"] == 0
+        assert target["yen"] == 1000 and target["purchase_date"] == "2026-12-14"
+        assert target["vendor"] == "DEMO" and target["receipt"] == "T1"
+        assert target["purpose"] == original["purpose"]
+        saved = alice.get(path).json()
+        assert saved["correction_id"] == target["id"] and saved["status"] == "blocked"
+        assert saved["yen"] == 1100 and saved["trace"] == original["trace"]
+        assert "correction_fields" not in saved
+        events = sam.get(path + "/events").json()
+        assert events[-1]["action"] == "correction_linked" and events[-1]["actor_name"] == "alice"
+        assert target["id"] in events[-1]["detail"]
+        ready = worker.tick(wait=False)
+        assert ready["status"] == "review"
+        assert [item["tool"] for item in ready["trace"]] == ["receipt", "ledger", "travel"]
+        linked = base + target["id"]
+        assert ben.get(linked).status_code == maya.get(linked).status_code == 404
+        assert riley.get(path).status_code == 404
+        assert riley.get(linked + "/events").json()[0]["action"] == "resubmitted"
+        decision = dict(action="approve", version=ready["version"])
+        assert alice.post(linked + "/decision", json=decision).status_code == 403
+        assert riley.post(linked + "/decision", json=decision).json()["status"] == "approved"
+        replay = alice.post(url, json=version).json()
+        assert replay["outcome"] == "linked" and replay["claim"]["status"] == "approved"
+        assert replay["claim"]["id"] == target["id"]
+        assert sam.get(path + "/events").json() == events
+
+
+def test_concurrent_corrections_share_one_new_claim(stack):
+    from workplace_ops.durable.ledger import Account
+
+    db, worker = stack
+    owner = Ledger(db._dsn, tenant="north").as_user(Account("a", "alice", "employee", "north"))
+    first = scanned_claim(owner, worker, yen=1100)
+    second = scanned_claim(owner, worker, yen=1200)
+    barrier = threading.Barrier(4)
+
+    def confirm(source):
+        barrier.wait(timeout=10)
+        return owner.correct(source["id"], source["version"])
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(confirm, [first, second, first, second]))
+    assert sorted(r["outcome"] for r in results) == ["linked", "linked", "queued", "reused"]
+    assert len({r["claim"]["id"] for r in results}) == 1
+    assert len(owner.history()) == 3
+    assert worker.tick(wait=False)["status"] == "review" and worker.tick(wait=False) is None
+    assert all(len(owner.events(r["id"])) == 4 for r in (first, second))
+
+
+def test_correction_reuses_only_an_exact_match_from_the_same_owner(stack):
+    from workplace_ops.durable.ledger import Account
+
+    db, worker = stack
+    north = Ledger(db._dsn, tenant="north")
+    alice = north.as_user(Account("a", "alice", "employee", "north"))
+    ben = north.as_user(Account("b", "ben", "employee", "north"))
+    ready = scanned_claim(alice, worker)
+    blocked = scanned_claim(alice, worker, yen=1100)
+    result = alice.correct(blocked["id"], blocked["version"])
+    assert result["outcome"] == "reused" and result["claim"]["id"] == ready["id"]
+    assert worker.tick(wait=False) is None
+    for owner, purpose in ((ben, "Train fare"), (alice, "Rail ticket for work")):
+        other = scanned_claim(owner, worker, yen=1100, purpose=purpose)
+        response = owner.correct(other["id"], other["version"])
+        assert response["outcome"] == "queued" and response["claim"]["id"] != ready["id"]
+
+
+def test_correction_cannot_bypass_duplicate_or_unreadable_receipt(stack):
+    from workplace_ops.durable.ledger import Account
+
+    db, worker = stack
+    north = Ledger(db._dsn, tenant="north")
+    alice = north.as_user(Account("a", "alice", "employee", "north"))
+    ben = north.as_user(Account("b", "ben", "employee", "north"))
+    riley = north.as_user(Account("r", "riley", "reviewer", "north"))
+    unreadable = scanned_claim(alice, worker, yen=1200, printed={"vendor": None})
+    original = scanned_claim(alice, worker, yen=1100)
+    ready = scanned_claim(ben, worker)
+    riley.decide(ready["id"], ready["version"], "approve", None)
+    corrected = alice.correct(original["id"], original["version"])["claim"]
+    duplicate = worker.deliver(corrected["id"])
+    assert duplicate["status"] == "blocked" and duplicate["trace"][-1]["tool"] == "ledger"
+    for row in (unreadable, duplicate):
+        assert not row.get("correction_fields")
+        with pytest.raises(ValueError):
+            alice.correct(row["id"], row["version"])
+    with pytest.raises(PermissionError):
+        db.correct(original["id"], original["version"])

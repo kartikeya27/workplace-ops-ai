@@ -68,6 +68,11 @@ def router(ledger, *, authorized_ledger=None):
     def start(run_id: UUID, body: Revision, db=Depends(access)):
         return invoke(db.start, run_id, body.version)
 
+    if authorized_ledger:
+        @api.post("/{run_id}/correct")
+        def correct(run_id: UUID, body: Revision, db=Depends(access)):
+            return invoke(db.correct, run_id, body.version)
+
     @api.post("/{run_id}/decision")
     def decision(run_id: UUID, body: decision_body, db=Depends(access)):
         return invoke(db.decide, run_id, body.version, body.action,

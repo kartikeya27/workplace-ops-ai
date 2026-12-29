@@ -131,7 +131,7 @@ function previewScan() {
     clearTimeout(refreshTimer);
     current = null;
     previewing = true;
-    for (const id of ['queue','idle','controls','permission','usage']) el(id).hidden = true;
+    for (const id of ['queue','idle','controls','permission','usage','correction']) el(id).hidden = true;
     el('trace').replaceChildren();
     el('revision').textContent = el('detail').textContent = '';
     el('status').textContent = 'Receipt scanned';
@@ -217,11 +217,69 @@ async function request(path, body) {
   }
   return data;
 }
+let correctionResult = null;
+function showCorrection(run) {
+  if (correctionResult?.id !== run.id) correctionResult = null;
+  const owner = account && account.role !== 'administrator' && run.owner_sub === account.sub;
+  const editable = owner && run.correction_fields?.length && !run.correction_id;
+  const linked = run.correction_id || correctionResult?.source;
+  el('correction').hidden = !linked && !editable;
+  el('correction-preview').hidden = true;
+  el('review-correction').setAttribute('aria-expanded', 'false');
+  el('review-correction').hidden = !editable;
+  el('linked-claim').hidden = !linked;
+  el('correction-values').replaceChildren();
+  if (linked) {
+    el('correction-note').hidden = false;
+    el('correction-note').textContent = correctionResult?.message ||
+      'This original claim is saved with its receipt mismatch. A corrected claim is linked.';
+    el('linked-claim').textContent = correctionResult ? 'View original' : 'Open linked claim';
+    el('linked-claim').onclick = () => act(async () => {
+      display(await request('/' + linked));
+      el('status').focus();
+    });
+  } else if (editable) {
+    el('correction-note').hidden = false;
+    el('correction-note').textContent = 'If the receipt is correct, you can reuse the saved scan.';
+  }
+}
+el('review-correction').onclick = () => {
+  const list = el('correction-values');
+  list.replaceChildren();
+  for (const key of current.correction_fields) {
+    const format = value => key === 'yen' ? amount(value) : value || '—';
+    const row = document.createElement('li');
+    row.append(node('span',fields[key]), node('del',format(current[key])), ' → ',
+      node('b',format(current.receipt_scan.fields[key])));
+    list.append(row);
+  }
+  el('review-correction').hidden = el('correction-note').hidden = true;
+  el('review-correction').setAttribute('aria-expanded','true');
+  el('correction-preview').hidden = false;
+  el('cancel-correction').focus();
+};
+el('cancel-correction').onclick = () => {
+  showCorrection(current);
+  el('review-correction').focus();
+};
+el('confirm-correction').onclick = () => act(async () => {
+  const source = current.id;
+  const result = await request('/' + source + '/correct', {version:current.version});
+  const messages = {
+    reused:'Opened your matching claim. No new review was queued.',
+    queued:'Correction queued. The original claim remains in your history.',
+    linked:'This correction was already saved. Opened the linked claim.'
+  };
+  correctionResult = {id:result.claim.id, source, message:messages[result.outcome]};
+  display(result.claim);
+  el('status').focus();
+});
 function display(run) {
   clearTimeout(refreshTimer);
   current = run;
   previewing = false;
   comparison(run, run.receipt_scan, run.receipt_checks);
+  showCorrection(run);
   showTraceLink(run);
   el('queue').hidden = !run.job;
   if (run.job) {
@@ -297,7 +355,9 @@ async function historyList() {
   for (const item of items) {
     const button = document.createElement('button');
     const owner = item.owner_name ? item.owner_name + ' · ' : '';
-    for (const text of [owner + item.vendor, item.receipt || 'Missing', amount(item.yen), item.job && item.status === 'running' ? jobs[item.job] : states[item.status]]) {
+    const status = item.correction_id ? 'Correction linked' :
+      item.job && item.status === 'running' ? jobs[item.job] : states[item.status];
+    for (const text of [owner + item.vendor, item.receipt || 'Missing', amount(item.yen), status]) {
       button.append(node('span', text));
     }
     button.onclick = () => act(async () => {

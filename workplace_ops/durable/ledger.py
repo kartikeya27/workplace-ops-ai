@@ -1,6 +1,7 @@
 """PostgreSQL is authoritative for review state, scheduling and audit history."""
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -31,7 +32,11 @@ def public(row):
         raise KeyError("Expense review not found")
     result = {k: v for k, v in row.items() if k not in {"request_key", "lease", "signal_after", "scan_id"}}
     if row.get("receipt_scan") is not None:
-        result["receipt_checks"] = expenses.receipt_checks(row)
+        checks = result["receipt_checks"] = expenses.receipt_checks(row)
+        if (row["status"] == "blocked" and row["job"] == "complete" and not row.get("correction_id")
+                and len(row["trace"]) == 1 and row["trace"][0]["tool"] == "receipt"
+                and not row["trace"][0]["ok"] and "unreadable" not in checks.values()):
+            result["correction_fields"] = [key for key, value in checks.items() if value == "mismatch"]
     parent = result.pop("trace_parent", None)
     if parent:
         result["trace_id"] = parent.split("-")[1]
@@ -124,11 +129,8 @@ class Ledger:
     @span("api", "expense.submit", parent={}, kind=SpanKind.PRODUCER)
     def submit(self, key, claim, draft=False):
         self.require_submitter()
-        use_llm = use_expense_llm()
-        job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         with self.connect() as db:
             scan_id = claim.get("scan_id")
-            purchase_date = claim.get("purchase_date")
             scan = None
             if scan_id is not None:
                 # A retry of a committed submission must still work after the scan expires.
@@ -140,25 +142,31 @@ class Ledger:
                                     (scan_id, self.owner)).fetchone()
                 if not staged:
                     raise KeyError("Receipt scan unavailable")
-                scan = Jsonb(staged["result"])
-            row = db.execute("""
-                INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
-                                         planner,model,job,detail,trace_parent,owner_sub,owner_name,
-                                         scan_id,purchase_date,receipt_scan,deadline)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                        CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
-                ON CONFLICT (request_key) DO NOTHING RETURNING *""",
-                (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
-                 "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
-                 job, detail, carrier().get("traceparent"), self.owner,
-                 self.actor.name if self.actor else None, scan_id, purchase_date, scan,
-                 draft, self.deadline_seconds)).fetchone()
-            if row:
-                event(db, row, "submitted", self.actor)
-            else:
-                row = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
-                return self._replay(row, claim)
-            return public(row)
+                scan = staged["result"]
+            return self._insert(db, key, claim, scan, draft=draft)
+
+    def _insert(self, db, key, claim, scan, *, draft=False, correction=False):
+        use_llm = use_expense_llm()
+        job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
+        if correction:
+            detail = "Submitter confirmed the printed fields. All checks will run again."
+        row = db.execute("""
+            INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
+                                     planner,model,job,detail,trace_parent,owner_sub,owner_name,
+                                     scan_id,purchase_date,receipt_scan,deadline)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                    CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
+            ON CONFLICT (request_key) DO NOTHING RETURNING *""",
+            (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
+             "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
+             job, detail, carrier().get("traceparent"), self.owner,
+             self.actor.name if self.actor else None, claim.get("scan_id"), claim.get("purchase_date"),
+             Jsonb(scan) if scan is not None else None, draft, self.deadline_seconds)).fetchone()
+        if not row:
+            row = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
+            return self._replay(row, claim)
+        event(db, row, "resubmitted" if correction else "submitted", self.actor)
+        return public(row)
 
     def _replay(self, row, claim):
         if row["owner_sub"] != self.owner:
@@ -171,6 +179,50 @@ class Ledger:
         with self.connect() as db:
             return public(db.execute("SELECT * FROM expense_jobs WHERE id=%s AND " + VISIBLE,
                                      (run_id, *self.scope)).fetchone())
+
+    @span("api", "expense.correct", parent={}, kind=SpanKind.PRODUCER)
+    def correct(self, run_id, version):
+        """Confirm the saved OCR values once. No client-supplied replacement fields."""
+        self.require_submitter()
+        if not self.owner:
+            raise PermissionError("Sign in to correct a receipt.")
+        with self.connect() as db:
+            source = db.execute("""SELECT * FROM expense_jobs WHERE id=%s AND owner_sub=%s
+                                   FOR UPDATE""", (run_id, self.owner)).fetchone()
+            original = public(source)
+            if source["correction_id"] and version in (source["version"], source["version"] - 1):
+                # A retry after a lost response follows the original link, even after a decision.
+                linked = db.execute("SELECT * FROM expense_jobs WHERE id=%s AND owner_sub=%s",
+                                    (source["correction_id"], self.owner)).fetchone()
+                return {"outcome": "linked", "claim": public(linked)}
+            if version != source["version"] or not original.get("correction_fields"):
+                raise ValueError("Only a current, readable receipt mismatch can be corrected.")
+
+            scan = source["receipt_scan"]
+            fields = scan["fields"]
+            claim = {**fields, "purchase_date": date.fromisoformat(fields["purchase_date"]),
+                     "purpose": source["purpose"], "scan_id": source["scan_id"]}
+            # Separate mismatches for one receipt may be confirmed at the same time.
+            db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                       (fields["vendor"] + "|" + fields["receipt"],))
+            existing = db.execute("""
+                SELECT * FROM expense_jobs WHERE owner_sub=%s AND vendor=%s AND receipt=%s
+                  AND yen=%s AND purchase_date=%s AND purpose=%s AND receipt_scan->'fields'=%s
+                  AND status IN ('running','review','approved') AND job <> 'draft'
+                ORDER BY (status='approved') DESC, (status='review') DESC, updated_at DESC
+                LIMIT 1""", (self.owner, fields["vendor"], fields["receipt"], fields["yen"],
+                             claim["purchase_date"], claim["purpose"], Jsonb(fields))).fetchone()
+            if existing:
+                outcome, target = "reused", public(existing)
+            else:
+                outcome, target = "queued", self._insert(db, uuid4(), claim, scan, correction=True)
+            updated = db.execute("""UPDATE expense_jobs SET correction_id=%s, version=version+1,
+                                    updated_at=now() WHERE id=%s RETURNING *""",
+                                 (target["id"], run_id)).fetchone()
+            changed = ", ".join(expenses.RECEIPT_LABELS[k] for k in original["correction_fields"])
+            updated["detail"] = f"Confirmed {changed}. Linked claim {target['id']} ({outcome})."
+            event(db, updated, "correction_linked", self.actor)
+            return {"outcome": outcome, "claim": target}
 
     def start(self, run_id, version):
         self.require_submitter()
@@ -225,7 +277,7 @@ class Ledger:
 
     def history(self):
         with self.connect() as db:
-            return db.execute("SELECT id,vendor,receipt,yen,status,job,version,owner_sub,owner_name "
+            return db.execute("SELECT id,vendor,receipt,yen,status,job,version,owner_sub,owner_name,correction_id "
                               "FROM expense_jobs WHERE " + VISIBLE +
                               " ORDER BY updated_at DESC,id LIMIT 30", self.scope).fetchall()
 

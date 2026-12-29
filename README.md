@@ -13,6 +13,8 @@ WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI
 
 [Scan a sample receipt](docs/EXPENSE_IDENTITY.md#scan-a-receipt) to compare the vendor, amount, purchase date and receipt number. Local Tesseract OCR reads the image. The worker stops on a mismatch or unreadable field before calling the model. A match still requires a human decision.
 
+[Correct a mismatch](docs/EXPENSE_IDENTITY.md#correct-a-mismatch) from your history. Confirm the printed values to open your existing matching claim or start a fresh review. The original claim keeps its evidence and an audit link to the correction.
+
 ## Who can approve a ¥6,800 train fare?
 
 A worker checks the receipt reference and searches for a duplicate. Llama 3.2 proposes the travel policy. If the local classifier agrees, the worker calls a read-only MCP tool to check the amount. Only a person can approve the claim. The review page links the decision to its saved evidence and a Jaeger trace.

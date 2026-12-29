@@ -116,7 +116,8 @@ el('policy-form').onsubmit = async event => {
     button.disabled = false;
   }
 };
-\nlet tracing = false;
+
+let tracing = false;
 function showTraceLink(run) {
   const link = el('trace-link');
   link.hidden = !tracing || !/^[a-f0-9]{32}$/.test(run?.trace_id || '');

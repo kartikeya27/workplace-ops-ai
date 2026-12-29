@@ -33,7 +33,7 @@ class ERPClient:
     def lookup(self, tenant, claim_id):
         with httpx.Client(timeout=3, trust_env=False) as client:
             response = client.get(self.base_url + "/entries/" + tenant + "/" + str(claim_id),
-                                  headers=self.headers)
+                                  headers={**self.headers, **carrier()})
             if response.status_code == 404:
                 return None
             response.raise_for_status()

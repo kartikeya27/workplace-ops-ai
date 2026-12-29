@@ -52,3 +52,15 @@ ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS reviewer_name text;
 ALTER TABLE expense_job_events ADD COLUMN IF NOT EXISTS actor_sub text;
 ALTER TABLE expense_job_events ADD COLUMN IF NOT EXISTS actor_name text;
 CREATE INDEX IF NOT EXISTS expense_owner_history ON expense_jobs (owner_sub, updated_at DESC);
+
+-- Staged, owner-only fields expire. The claim keeps its own immutable copy for review.
+CREATE TABLE IF NOT EXISTS expense_receipt_scans (
+    id uuid PRIMARY KEY,
+    owner_sub text NOT NULL,
+    result jsonb NOT NULL,
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '15 minutes'
+);
+CREATE INDEX IF NOT EXISTS expense_scans_expiry ON expense_receipt_scans (expires_at);
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS scan_id uuid;
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS purchase_date date;
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS receipt_scan jsonb;

@@ -43,6 +43,22 @@
           <button class="secondary" data-sample="mixed">Mixed items</button>
         </div>
         <form id="claim">
+          <div id="attachment" hidden>
+            <div class="scan-head">
+              <strong>Receipt image</strong>
+              <button id="remove-scan" type="button" hidden>Remove</button>
+            </div>
+            <div class="scan-actions">
+              <input hidden id="image-file" type="file" accept="image/png,image/jpeg">
+              <button id="upload" type="button" class="secondary">Upload receipt</button>
+              <button id="sample-scan" type="button">Scan sample</button>
+            </div>
+            <small id="scan-note" role="status">Optional · PNG or JPEG up to 4 MiB · Fictional data only</small>
+            <div id="date-field" hidden>
+              <label for="purchase-date">Purchase date</label>
+              <input type="date" id="purchase-date">
+            </div>
+          </div>
           <label for="purpose">Purchase description</label>
           <input id="purpose" required minlength="3" maxlength="240" value="Shinkansen ticket to Tokyo">
           <label for="vendor">Vendor</label>
@@ -56,7 +72,8 @@
         </form>
         <details><summary>How the checks work</summary>
           <p>Each claim needs a receipt reference and a unique vendor and receipt pair. The policy tool checks a fictional limit of ¥20,000 for travel, ¥12,000 for software or ¥5,000 for supplies.</p>
-          <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. With MCP, a read-only tool checks the amount against the selected limit. The app rechecks the rule locally. Receipt images and payments are outside this demo.</p>
+          <p id="scan-help" hidden>Local OCR reads labeled English receipts in JPY. A missing or conflicting field stops the review. The app saves the extracted fields and discards the image. A match does not prove authenticity.</p>
+          <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. With MCP, a read-only tool checks the amount against the selected limit. The app rechecks the rule locally. No payments are issued.</p>
         </details>
       </section>
       <section class="panel evidence" aria-live="polite">
@@ -69,6 +86,14 @@
           <a id="trace-link" target="_blank" rel="noopener noreferrer" hidden>Open trace ↗</a>
           <a id="events" target="_blank" rel="noopener">Audit log ↗</a>
         </div>
+        <section id="scan-result" hidden aria-label="Receipt comparison">
+          <div class="scan-head"><strong>Receipt comparison</strong><small id="scan-timing"></small></div>
+          <table>
+            <thead><tr><th>Field</th><th>Claim</th><th>Receipt</th><th>Result</th></tr></thead>
+            <tbody id="scan-rows"></tbody>
+          </table>
+          <small>Matching text does not establish authenticity.</small>
+        </section>
         <ol id="trace"></ol>
         <div id="idle">
           <b>1</b><div>Receipt reference<small>Check for a reference before processing the claim.</small></div>

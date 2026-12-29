@@ -79,10 +79,33 @@ def duplicate(db, run):
         (run["vendor"], run["receipt"], run["id"])).fetchone() is not None
 
 
+RECEIPT_LABELS = {"vendor": "vendor", "yen": "amount", "purchase_date": "date", "receipt": "receipt number"}
+
+
+def receipt_checks(run):
+    fields = run["receipt_scan"]["fields"]
+    checks = {}
+    for key in RECEIPT_LABELS:
+        submitted = str(run[key]) if key == "purchase_date" else run[key]
+        if fields.get(key) is None:
+            checks[key] = "unreadable"
+        else:
+            checks[key] = "match" if fields[key] == submitted else "mismatch"
+    return checks
+
+
 def observe(run, tool, *, duplicate_found=False):
     if tool == "receipt":
         if not run["receipt"]:
             return False, "A receipt reference is required."
+        if run.get("receipt_scan") is not None:
+            checks = receipt_checks(run)
+            problems = [RECEIPT_LABELS[k] for k, value in checks.items() if value != "match"]
+            if problems:
+                return False, "Review stopped before routing. Check " + ", ".join(problems) + " against the receipt."
+            return True, "All four printed fields match the claim. Authenticity is unverified."
+        if run.get("purchase_date") is not None:
+            return False, "Receipt scan unavailable. Review stopped before routing."
         return True, "Receipt reference supplied. The document itself is unverified."
     if tool == "ledger":
         if duplicate_found:
@@ -118,6 +141,10 @@ def decision(run, version, action, reviewer, *, duplicate_found=False):
     elif run["status"] != "review":
         raise ValueError("Only a fully checked expense can be decided")
     if action == "approve":
+        if run.get("receipt_scan") is not None or run.get("purchase_date") is not None:
+            ok, detail = observe(run, "receipt")
+            if not ok:
+                return "blocked", detail
         selected = run["trace"][-1]["tool"] if run["trace"] else None
         if selected not in policy.LIMITS:
             return "blocked", "A spending policy check is required."

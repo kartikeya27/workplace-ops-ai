@@ -23,6 +23,27 @@ Keep the generated passwords private. The launcher reuses the original four acco
 | Reviewer | riley | leo | Employee access plus review of other employees’ eligible and decided claims. Reviewers cannot approve or reject their own claims. |
 | Administrator | sam | zoe | Read-only access to every claim, including drafts, metrics and audit events. |
 
+## Scan a receipt
+
+The signed-in API image includes Tesseract. Docker installs it during the build. Use fictional receipts only.
+
+1. Sign in as **alice** and choose **Scan sample**. The demo fills in a train fare and sends a generated PNG through the same scanner as an upload. Look for four **Match** results.
+2. Choose **Queue review** and wait for **Ready for human review**. Leave the claim unapproved so you can repeat this test. An earlier approval of `RAIL-7284` in the same organization will trigger the duplicate check.
+3. Change **Amount in JPY** from `6800` to `6900`. The preview should flag **Amount**. Choose **Queue review** again. Expect **Needs attention** with only **Receipt fields** in the evidence. The worker stops before the duplicate search, model call and policy check.
+
+For your own test, use **Upload receipt**, enter the claim values and purchase date independently, then check the preview. Use a single printed PNG or JPEG with English labels on separate lines, up to 4 MiB, 12 megapixels and 6000 pixels per side. The sample uses these fields.
+
+| Label | Printed value |
+|---|---|
+| Vendor | Sample Rail |
+| Receipt | RAIL-7284 |
+| Date | 2026-12-15 |
+| Total | JPY 6,800 |
+
+The API discards the image and raw OCR text. It stages the extracted fields and scan time in the organization's ledger for the submitter. The scan expires after 15 minutes and the next scan in that organization clears expired entries. Saving or submitting a claim copies the result into its record. The server compares the fields again when processing the claim and before approval.
+
+OCR can misread a receipt. Matching fields do not establish authenticity. **Remove** detaches the scan from the form and restores the optional reference-only workflow. That path leaves the document unverified.
+
 ## Try the same receipt in two organizations
 
 Use fictional data. Choose **Train fare** and set the receipt reference after selecting the sample. If North already has an approved `ACCESS-001`, start at step 3. Otherwise pick an unused reference and use it throughout.

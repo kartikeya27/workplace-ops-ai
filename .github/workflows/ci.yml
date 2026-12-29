@@ -57,7 +57,7 @@ jobs:
         env:
           TEST_EXPENSE_DSN: postgresql://demo:isolated-ci@127.0.0.1:55432/expense_tests
           TEST_EXPENSE_REDIS: redis://127.0.0.1:56379/1
-        run: python -m pytest -q tests/test_expense_workers.py
+        run: python -m pytest -q tests/test_expense_workers.py tests/test_receipt_ocr.py
       - name: Start the two-worker demo and check HTTP request replay
         run: |
           docker compose -f compose.expenses.yaml up -d --build --scale worker=2 --wait --wait-timeout 150
@@ -93,7 +93,7 @@ jobs:
           command -v google-chrome || python -m playwright install chromium --only-shell
       - name: Start Keycloak and separate North and South ledgers
         run: python -m scripts.identity start
-      - name: Verify organization boundaries, duplicate checks, approvals, audit and logout
+      - name: Verify organization boundaries, receipt OCR, duplicate checks, approvals and audit
         run: python -m scripts.check_identity
       - name: Stop identity demo
         if: always()

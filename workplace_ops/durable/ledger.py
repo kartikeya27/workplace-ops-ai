@@ -8,6 +8,7 @@ from uuid import uuid4
 from opentelemetry.trace import SpanKind
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from .. import ai, expense_metrics, expenses
 from .telemetry import carrier, span
@@ -28,7 +29,9 @@ def use_expense_llm():
 def public(row):
     if row is None:
         raise KeyError("Expense review not found")
-    result = {k: v for k, v in row.items() if k not in {"request_key", "lease", "signal_after"}}
+    result = {k: v for k, v in row.items() if k not in {"request_key", "lease", "signal_after", "scan_id"}}
+    if row.get("receipt_scan") is not None:
+        result["receipt_checks"] = expenses.receipt_checks(row)
     parent = result.pop("trace_parent", None)
     if parent:
         result["trace_id"] = parent.split("-")[1]
@@ -107,31 +110,62 @@ class Ledger:
                 if db.execute("SELECT tenant FROM expense_organization").fetchone()["tenant"] != self.tenant:
                     raise RuntimeError("Expense database belongs to another organization.")
 
+    def save_scan(self, result):
+        self.require_submitter()
+        if not self.owner:
+            raise PermissionError("Sign in to scan a receipt.")
+        scan_id = uuid4()
+        with self.connect() as db:
+            db.execute("DELETE FROM expense_receipt_scans WHERE expires_at <= now()")
+            db.execute("INSERT INTO expense_receipt_scans(id,owner_sub,result) VALUES (%s,%s,%s)",
+                       (scan_id, self.owner, Jsonb(result)))
+        return {"scan_id": str(scan_id), **result}
+
     @span("api", "expense.submit", parent={}, kind=SpanKind.PRODUCER)
     def submit(self, key, claim, draft=False):
         self.require_submitter()
         use_llm = use_expense_llm()
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         with self.connect() as db:
+            scan_id = claim.get("scan_id")
+            purchase_date = claim.get("purchase_date")
+            scan = None
+            if scan_id is not None:
+                # A retry of a committed submission must still work after the scan expires.
+                previous = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
+                if previous:
+                    return self._replay(previous, claim)
+                staged = db.execute("""SELECT result FROM expense_receipt_scans
+                    WHERE id=%s AND owner_sub=%s AND expires_at > now()""",
+                                    (scan_id, self.owner)).fetchone()
+                if not staged:
+                    raise KeyError("Receipt scan unavailable")
+                scan = Jsonb(staged["result"])
             row = db.execute("""
                 INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
-                                         planner,model,job,detail,trace_parent,owner_sub,owner_name,deadline)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                                         planner,model,job,detail,trace_parent,owner_sub,owner_name,
+                                         scan_id,purchase_date,receipt_scan,deadline)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                         CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
                 ON CONFLICT (request_key) DO NOTHING RETURNING *""",
                 (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
                  "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
                  job, detail, carrier().get("traceparent"), self.owner,
-                 self.actor.name if self.actor else None, draft, self.deadline_seconds)).fetchone()
+                 self.actor.name if self.actor else None, scan_id, purchase_date, scan,
+                 draft, self.deadline_seconds)).fetchone()
             if row:
                 event(db, row, "submitted", self.actor)
             else:
                 row = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
-                if row["owner_sub"] != self.owner:
-                    raise KeyError("Expense review not found")
-                if any(row[k] != value for k, value in claim.items()):
-                    raise ValueError("This request ID already belongs to a different expense")
+                return self._replay(row, claim)
             return public(row)
+
+    def _replay(self, row, claim):
+        if row["owner_sub"] != self.owner:
+            raise KeyError("Expense review not found")
+        if any(row[k] != claim.get(k) for k in ("vendor", "receipt", "purpose", "yen", "scan_id", "purchase_date")):
+            raise ValueError("This request ID already belongs to a different expense")
+        return public(row)
 
     def read(self, run_id):
         with self.connect() as db:

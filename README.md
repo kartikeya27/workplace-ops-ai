@@ -11,6 +11,8 @@ WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI
 
 [Run the Keycloak demo](docs/EXPENSE_IDENTITY.md) on port 8011. North and South each have a PostgreSQL ledger and worker queue. Try submitting the same receipt twice in North, then once in South. North stops the duplicate before calling the model. South can review its copy independently. Employees see their own claims, a different reviewer makes the decision and administrators can read their organization’s audit history.
 
+[Scan a sample receipt](docs/EXPENSE_IDENTITY.md#scan-a-receipt) to compare the vendor, amount, purchase date and receipt number. Local Tesseract OCR reads the image. The worker stops on a mismatch or unreadable field before calling the model. A match still requires a human decision.
+
 ## Who can approve a ¥6,800 train fare?
 
 A worker checks the receipt reference and searches for a duplicate. Llama 3.2 proposes the travel policy. If the local classifier agrees, the worker calls a read-only MCP tool to check the amount. Only a person can approve the claim. The review page links the decision to its saved evidence and a Jaeger trace.

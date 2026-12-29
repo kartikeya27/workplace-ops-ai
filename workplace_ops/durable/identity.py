@@ -11,13 +11,15 @@ from urllib.parse import urlencode
 
 from cachetools import TTLCache
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 import httpx
 import jwt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from .. import ai
-from .api import router
+from . import receipt_ocr
+from .api import invoke, router
 from .ledger import Account, Ledger, TENANTS, use_expense_llm
 
 WEB = Path(__file__).resolve().parents[2] / "web"
@@ -188,6 +190,30 @@ def create_app(ledgers=None):
         if ledger is None:
             raise HTTPException(403, "Expense organization unavailable.")
         return ledger.as_user(session.account)
+
+    @app.get("/api/receipts/sample.png")
+    def sample_receipt(db=Depends(scoped)):
+        invoke(db.require_submitter)
+        return Response(receipt_ocr.sample(), media_type="image/png")
+
+    @app.post("/api/receipts/scan")
+    async def scan_receipt(request: Request, db=Depends(scoped)):
+        invoke(db.require_submitter)
+        mime = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if mime not in receipt_ocr.FORMATS:
+            raise HTTPException(415, "Upload a PNG or JPEG receipt.")
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > receipt_ocr.MAX_BYTES:
+                raise HTTPException(413, "The receipt exceeds 4 MiB.")
+            data.extend(chunk)
+        try:
+            result = await run_in_threadpool(receipt_ocr.scan, data, mime)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except receipt_ocr.ScanUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return await run_in_threadpool(invoke, db.save_scan, result)
 
     app.include_router(router(None, authorized_ledger=scoped))
     return app

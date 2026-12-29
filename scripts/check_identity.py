@@ -33,6 +33,30 @@ def submit(page, key):
     return BASE + page.locator("#events").get_attribute("href").removesuffix("/events")
 
 
+def check_receipts(employee, reviewer):
+    employee.click("#sample-scan")
+    expect(employee.locator("#status")).to_have_text("Receipt scanned")
+    expect(employee.locator('#scan-rows [data-check="match"]')).to_have_count(4)
+    employee.click("#start")
+    expect(employee.locator("#status")).to_have_text("Ready for human review", timeout=120000)
+    expect(employee.locator("#approve")).to_be_hidden()
+    expect(employee.locator("#trace")).to_contain_text("four printed fields match")
+    reviewer.click("#reload")
+    reviewer.locator("#history button").filter(has_text="RAIL7284").first.click()
+    expect(reviewer.locator('#scan-rows [data-check="match"]')).to_have_count(4)
+    expect(reviewer.locator("#approve")).to_be_visible()
+    employee.fill("#yen", "6900")
+    expect(employee.locator("#status")).to_have_text("Receipt scanned")
+    expect(employee.locator('#scan-rows [data-check="mismatch"]')).to_contain_text("Amount")
+    employee.click("#start")
+    expect(employee.locator("#status")).to_have_text("Needs attention")
+    expect(employee.locator("#trace li")).to_have_count(1)
+    expect(employee.locator('#scan-rows [data-check="mismatch"]')).to_contain_text("Amount")
+    expect(employee.locator("#approve")).to_be_hidden()
+    assert employee.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("PASS  Real OCR matched four fields. The amount mismatch stopped before policy selection.")
+
+
 def check(browser, passwords):
     key = "ROLE" + uuid4().hex[:12].upper()
     alice = sign_in(browser, "alice", passwords["alice"])
@@ -91,6 +115,7 @@ def check(browser, passwords):
     assert admin.request.get(path + "/events").json()[-1]["actor_name"] == "riley"
     print("PASS  South approved the same receipt independently. Cross-organization reads returned 404.")
 
+    check_receipts(ben, reviewer)
     reviewer.click("#logout")
     reviewer.locator("#kc-logout").click()
     reviewer.wait_for_selector("#username")

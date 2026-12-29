@@ -84,3 +84,31 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f3d6
 .audit-view{grid-template-columns:1fr}
 #account:not([hidden])~main #history{max-height:260px;overflow:auto}
 @media(max-width:610px){#scope{order:3;width:100%}#account{gap:8px}}
+#attachment,#scan-result{margin:13px 0 16px;padding:13px 15px;border:1px solid #315565;
+  border-radius:10px;background:#0d1a29;color:#e5f1fb;font-size:14px}
+.scan-head,.scan-actions{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.scan-head{justify-content:space-between}
+.scan-actions{margin:9px 0}
+#attachment button{font-size:13px;padding:8px 12px;margin:0}
+#sample-scan,#remove-scan{background:none;color:var(--aqua);text-decoration:underline;text-underline-offset:3px}
+#attachment #remove-scan{padding:0}
+#attachment small,#scan-result small{color:var(--muted);font-size:12px;line-height:1.45}
+#scan-note[data-error=true]{color:var(--amber)}
+#date-field{margin-top:12px}
+#date-field input{color-scheme:dark;margin:0;min-width:0}
+#scan-result table{border-collapse:collapse;table-layout:fixed;width:100%;margin:10px 0;font-size:13px}
+#scan-result th,#scan-result td{text-align:left;overflow-wrap:anywhere;padding:8px 4px 8px 0;
+  border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#scan-result thead th{color:var(--muted);font-size:12px;font-weight:500}
+#scan-result th:first-child{width:19%}
+#scan-result tr>:last-child{text-align:right;width:23%}
+#scan-result td:last-child{font-weight:650;color:var(--amber)}
+#scan-result tr[data-check=match] td:last-child{color:var(--green)}
+@media(max-width:520px){
+  #scan-result{padding:12px}
+  #scan-result thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #scan-result tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:9px 0;border-bottom:1px solid var(--line)}
+  #scan-result tbody tr>*{border:0;width:auto;padding:0}
+  #scan-result td:last-child{grid-area:1/2}
+  #scan-result td:nth-child(2)::before,#scan-result td:nth-child(3)::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;margin-bottom:2px}
+}

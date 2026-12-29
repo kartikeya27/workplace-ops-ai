@@ -619,3 +619,93 @@ def test_signed_tenants_have_independent_claims_queues_and_decisions(stack, monk
         south.initialize()
         with pytest.raises(RuntimeError, match="another organization"):
             Ledger(south._dsn, tenant="north").initialize()
+
+
+def test_receipt_upload_permissions_format_and_limits(stack, monkeypatch):
+    from workplace_ops.durable import receipt_ocr as ocr
+    from workplace_ops.durable.identity import ORIGIN
+
+    db, _ = stack
+    app, login = signed_app({"north": Ledger(db._dsn, tenant="north")}, monkeypatch)
+    alice, sam = login("alice"), login("sam")
+    path = "/api/receipts/scan"
+    image = ocr.sample()
+    headers = {"content-type": "image/png"}
+    assert TestClient(app, base_url=ORIGIN).post(path, content=image, headers=headers).status_code == 401
+    assert sam.post(path, content=image, headers=headers).status_code == 403
+    assert alice.post(path, content=image, headers={**headers, "X-Expense-CSRF": ""}).status_code == 403
+    assert alice.post(path, content=image, headers={"content-type": "text/plain"}).status_code == 415
+    assert alice.post(path, content=b"x" * (ocr.MAX_BYTES+1), headers=headers).status_code == 413
+    assert alice.post(path, content=b"bad", headers=headers).status_code == 422
+
+    def unavailable(*args):
+        raise ocr.ScanUnavailable("Offline")
+    monkeypatch.setattr(ocr, "scan", unavailable)
+    assert alice.post(path, content=image, headers=headers).status_code == 503
+    assert alice.get("/api/expenses").json() == []
+
+
+def test_scans_are_owner_scoped_and_replay_survives_expiry(stack, monkeypatch):
+    from workplace_ops.durable import receipt_ocr as ocr
+
+    db, worker = stack
+    with isolated_stack("south") as (south, _):
+        north = Ledger(db._dsn, tenant="north")
+        _, login = signed_app({"north": north, "south": south}, monkeypatch)
+        alice, ben, maya, riley = map(login, ("alice", "ben", "maya", "riley"))
+        fields = ocr.extract("Vendor: Demo\nDate: 2026-12-15\nReceipt: T1\nTotal: JPY 1000")
+        monkeypatch.setattr(ocr, "scan", lambda *args: {"fields": fields, "elapsed_ms": 7})
+        response = alice.post("/api/receipts/scan", content=ocr.sample(), headers={"content-type": "image/png"})
+        assert response.status_code == 200
+        scan = response.json()
+        assert set(scan) == {"fields", "scan_id", "elapsed_ms"}
+        payload = dict(request_id=str(uuid4()), **claim(), scan_id=scan["scan_id"], purchase_date="2026-12-15")
+        base = "/api/expenses"
+        for other in (ben, maya, riley):
+            assert other.post(base, json=payload).status_code == 404
+        for change in ({"receipt_scan": scan}, {"receipt_checks": {}}, {"purchase_date": None},
+                       {"scan_id": None}, {"purchase_date": "2026-02-30"}):
+            assert alice.post(base, json={**payload, **change}).status_code == 422
+        saved = alice.post(base+"?draft=true", json=payload).json()
+        assert "scan_id" not in saved and saved["receipt_scan"]["fields"] == fields
+        assert saved["receipt_checks"] == dict.fromkeys(fields, "match")
+        with db.connect() as conn:
+            conn.execute("UPDATE expense_receipt_scans SET expires_at=now()")
+        assert alice.post(base, json=payload).json()["id"] == saved["id"]
+        assert alice.post(base, json={**payload, "request_id": str(uuid4())}).status_code == 404
+        assert alice.post(base, json={**payload, "purchase_date": "2026-12-16"}).status_code == 409
+        path = base + "/" + saved["id"]
+        assert alice.post(path + "/run", json={"version": 0}).status_code == 202
+        ready = worker.tick(wait=False)
+        assert ready["status"] == "review" and ready["receipt_checks"] == saved["receipt_checks"]
+        assert ben.get(path).status_code == maya.get(path).status_code == 404
+        assert riley.get(path).json()["receipt_scan"]["fields"] == fields
+        decision = {"version": ready["version"], "action": "approve"}
+        assert alice.post(path+"/decision", json=decision).status_code == 403
+        assert riley.post(path+"/decision", json=decision).json()["status"] == "approved"
+        assert "four printed fields" in alice.get(path+"/events").json()[3]["detail"]
+
+
+@pytest.mark.parametrize("key,printed", [("vendor", "OTHER"), ("yen", 6000), ("purchase_date", "2025-04-30"),
+                                         ("receipt", "T2"), ("yen", None)])
+def test_discrepancy_stops_before_inference_and_at_decision(stack, monkeypatch, key, printed):
+    from datetime import date
+    from workplace_ops import expenses
+    from workplace_ops.durable.ledger import Account
+
+    db, worker = stack
+    ledger = Ledger(db._dsn, tenant="north")
+    ledger.initialize()
+    alice = ledger.as_user(Account("1", "alice", "employee", "north"))
+    fields = dict(vendor="DEMO", receipt="T1", yen=1000, purchase_date="2026-12-15")
+    fields[key] = printed
+    result = alice.save_scan({"fields": fields, "elapsed_ms": 12})
+    monkeypatch.setattr(expense_policy, "choose", lambda *a: pytest.fail("Unexpected model call"))
+    saved = alice.submit(uuid4(), claim(scan_id=result["scan_id"], purchase_date=date(2026, 12, 15)))
+    run = worker.deliver(saved["id"])
+    assert run["status"] == "blocked" and [s["tool"] for s in run["trace"]] == ["receipt"]
+    assert run["receipt_checks"][key] == ("unreadable" if printed is None else "mismatch")
+    assert not alice.metrics()["ollama"]["calls"]
+    # A stale review state cannot override a failed receipt comparison.
+    stale = {**run, "status": "review", "trace": [{"tool":"travel","ok":True}]}
+    assert expenses.decision(stale, run["version"], "approve", "2")[0] == "blocked"

@@ -20,6 +20,8 @@ function signedIn(info) {
   csrf = info.csrf;
   const admin = account.role === 'administrator';
   const reviewer = account.role === 'reviewer';
+  el('attachment').hidden = admin;
+  el('scan-help').hidden = admin;
   el('account').hidden = false;
   el('name').textContent = account.name;
   el('role').textContent = account.role;
@@ -96,12 +98,119 @@ function node(tag, text) {
   n.textContent = text;
   return n;
 }
+let scan = null;
+let scanFailed = false;
+let previewing = false;
+const fields = {vendor:'Vendor', yen:'Amount', purchase_date:'Date', receipt:'Receipt'};
+function claimValues() {
+  return {vendor:el('vendor').value, purpose:el('purpose').value, receipt:el('receipt').value,
+    yen:Number(el('yen').value), ...(scan ? {scan_id:scan.scan_id, purchase_date:el('purchase-date').value} : {})};
+}
+function comparison(claim, documentScan, checks) {
+  el('scan-result').hidden = !documentScan;
+  el('scan-rows').replaceChildren();
+  if (!documentScan) return;
+  el('scan-timing').textContent = 'Local OCR · ' + millis(documentScan.elapsed_ms);
+  for (const [key, label] of Object.entries(fields)) {
+    const printed = documentScan.fields[key];
+    const value = claim[key];
+    const format = x => x == null || x === '' ? '—' : key === 'yen' ? amount(x) : x;
+    const row = document.createElement('tr');
+    row.dataset.check = checks[key];
+    const left = node('td',format(value));
+    const right = node('td',format(printed));
+    left.dataset.label = 'Claim';
+    right.dataset.label = 'Receipt';
+    row.append(node('th',label),left,right,node('td',
+      {match:'Match', mismatch:'Mismatch', unreadable:'Unreadable'}[checks[key]]));
+    el('scan-rows').append(row);
+  }
+}
+function previewScan() {
+  if (!previewing) {
+    clearTimeout(refreshTimer);
+    current = null;
+    previewing = true;
+    for (const id of ['queue','idle','controls','permission','usage']) el(id).hidden = true;
+    el('trace').replaceChildren();
+    el('revision').textContent = el('detail').textContent = '';
+    el('status').textContent = 'Receipt scanned';
+    el('status').dataset.state = 'preview';
+    el('summary').textContent = 'Preview only. Missing or conflicting details will stop the review.';
+  }
+  // Preview only. The ledger and approval path recompute every comparison.
+  const claim = claimValues();
+  claim.vendor = claim.vendor.trim().replace(/\s+/g,' ').toUpperCase();
+  claim.receipt = claim.receipt.replace(/[- ]/g,'').toUpperCase();
+  const checks = {};
+  for (const key of Object.keys(fields)) {
+    const value = scan.fields[key];
+    checks[key] = value == null ? 'unreadable' : value === claim[key] ? 'match' : 'mismatch';
+  }
+  comparison(claim, scan, checks);
+}
+function removeScan() {
+  scan = pendingKey = null;
+  scanFailed = false;
+  el('image-file').value = el('purchase-date').value = '';
+  el('purchase-date').required = false;
+  el('date-field').hidden = el('remove-scan').hidden = true;
+  el('scan-note').dataset.error = 'false';
+  el('scan-note').textContent = 'Optional · PNG or JPEG up to 4 MiB · Fictional data only';
+  if (previewing) {
+    comparison(null,null);
+    el('status').textContent = 'Ready to begin';
+    el('summary').textContent = 'Run the sample claim to see the checks and the selected policy.';
+    el('idle').hidden = previewing = false;
+  }
+}
+async function scanImage(file) {
+  removeScan();
+  el('scan-note').textContent = 'Reading receipt locally…';
+  el('remove-scan').hidden = false;
+  try {
+    if (!file) {
+      const sample = await fetch('/api/receipts/sample.png');
+      if (sample.status === 401) location.replace('/expenses');
+      if (!sample.ok) throw new Error('Could not load the sample.');
+      file = await sample.blob();
+      el('purpose').value = scenarios.train[0];
+      el('vendor').value = 'Sample Rail';
+      el('yen').value = 6800;
+      el('receipt').value = 'RAIL-7284';
+      el('purchase-date').value = '2026-12-15';
+    }
+    if (file.size > 4*1024*1024) throw new Error('Choose an image up to 4 MiB.');
+    const res = await fetch('/api/receipts/scan', {method:'POST',body:file,headers:{'X-Expense-CSRF':csrf}});
+    if (res.status === 401) location.replace('/expenses');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Scan failed.');
+    scan = data;
+    el('purchase-date').required = true;
+    el('date-field').hidden = false;
+    el('scan-note').textContent = 'Scan attached · Confirm the purchase date and check all four fields.';
+    previewScan();
+  } catch (err) {
+    scanFailed = true;
+    el('scan-note').dataset.error = 'true';
+    el('scan-note').textContent = err.message + ' Retry or remove the image.';
+  }
+}
+el('upload').onclick = () => el('image-file').click();
+el('image-file').onchange = event => {
+  const file = event.target.files[0];
+  if (file) act(() => scanImage(file));
+};
+el('sample-scan').onclick = () => act(() => scanImage(null));
+el('remove-scan').onclick = removeScan;
+
 async function request(path, body) {
   const options = body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
   if (body && account) options.headers['X-Expense-CSRF'] = csrf;
   const res = await fetch('/api/expenses' + path, options);
   if (res.status === 401) location.replace('/expenses');
   const data = await res.json();
+  if (res.status === 404 && body?.scan_id) throw new Error('Receipt scan expired or unavailable. Scan again.');
   if (!res.ok) {
     const message = Array.isArray(data.detail) ? data.detail.map(d => d.loc.at(-1) + ' — ' + d.msg).join('. ') : data.detail;
     throw new Error(message || 'Could not load review');
@@ -111,6 +220,8 @@ async function request(path, body) {
 function display(run) {
   clearTimeout(refreshTimer);
   current = run;
+  previewing = false;
+  comparison(run, run.receipt_scan, run.receipt_checks);
   showTraceLink(run);
   el('queue').hidden = !run.job;
   if (run.job) {
@@ -131,7 +242,8 @@ function display(run) {
   for (const step of run.trace) {
     const row = document.createElement('li');
     if (!step.ok) row.className = 'blocked';
-    row.append(node('small', step.elapsed_ms < 10 ? step.elapsed_ms + ' ms' : millis(step.elapsed_ms)), node('strong', labels[step.tool]), node('p', step.result));
+    const title = run.receipt_scan && step.tool === 'receipt' ? 'Receipt fields' : labels[step.tool];
+    row.append(node('small', step.elapsed_ms < 10 ? step.elapsed_ms + ' ms' : millis(step.elapsed_ms)), node('strong', title), node('p', step.result));
     if (step.mcp) {
       const call = step.mcp;
       const result = call.error ? 'Failed' : call.within_limit ? 'Within limit' : 'Over limit';
@@ -225,19 +337,23 @@ async function advance(single = false) {
   display(await request(path, {version:current.version}));
 }
 async function create(automatic) {
+  if (scanFailed) throw new Error('Retry the scan or remove the image before submitting.');
   pendingKey ??= crypto.randomUUID();
-  display(await request(automatic ? '' : '?draft=true', {request_id:pendingKey, vendor:el('vendor').value, purpose:el('purpose').value,
-    receipt:el('receipt').value, yen:Number(el('yen').value)}));
+  display(await request(automatic ? '' : '?draft=true', {request_id:pendingKey, ...claimValues()}));
   pendingKey = null;
   if (automatic && !current.job) await advance();
 }
 el('samples').onclick = event => {
   const data = scenarios[event.target.dataset.sample];
   if (!data) return;
+  removeScan();
   ['purpose','vendor','yen','receipt'].forEach((id, i) => el(id).value=data[i]);
   pendingKey = null;
 };
-el('claim').oninput = () => pendingKey=null;
+el('claim').oninput = event => {
+  pendingKey = null;
+  if (scan && event.target.id !== 'image-file') previewScan();
+};
 el('claim').onsubmit = event => { event.preventDefault(); act(() => create(true)); };
 el('save').onclick = () => { if (el('claim').reportValidity()) act(() => create(false)); };
 el('one').onclick = () => act(() => advance(true));

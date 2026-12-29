@@ -69,6 +69,8 @@ class ERPSync:
                     SET state='synchronized',erp_reference=%s,attempts=attempts+1,
                         last_error=NULL WHERE claim_id=%s""",
                     (reference, row["claim_id"]))
+                db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
+                    VALUES (%s,'synchronized',%s)""", (row["claim_id"], reference))
             except Exception as exc:
                 attempt = row["attempts"] + 1
                 exhausted = attempt >= MAX_ATTEMPTS
@@ -79,6 +81,10 @@ class ERPSync:
                     WHERE claim_id=%s""",
                     ("manual_review" if exhausted else "pending", attempt,
                      type(exc).__name__ + ": " + str(exc)[:200], delay, row["claim_id"]))
+                db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
+                    VALUES (%s,%s,%s)""",
+                    (row["claim_id"], "manual_review" if exhausted else "retry",
+                     type(exc).__name__ + ": " + str(exc)[:200]))
                 LOG.warning("ERP synchronization %s for claim %s: %s",
                             "escalated" if exhausted else "scheduled for retry", row["claim_id"], type(exc).__name__)
             return True

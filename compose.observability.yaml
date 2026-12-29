@@ -18,5 +18,24 @@ services:
       - ./config/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ops_prometheus:/prometheus
     restart: unless-stopped
+  grafana:
+    image: grafana/grafana:12.3.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${OPS_GRAFANA_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    entrypoint: ["/bin/sh", "-ec", "test -n \"$GF_SECURITY_ADMIN_PASSWORD\" || { echo 'Set OPS_GRAFANA_PASSWORD before starting Grafana'; exit 1; }; exec /run.sh"]
+    volumes:
+      - ops_grafana:/var/lib/grafana
+      - ./config/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/observability/grafana/dashboards:/var/lib/workplace-dashboards:ro
+    restart: unless-stopped
 volumes:
   ops_prometheus:
+  ops_grafana:

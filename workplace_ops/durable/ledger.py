@@ -326,6 +326,12 @@ class Ledger:
                  self.actor.name if self.actor and status != "blocked" else None,
                  "cancelled" if status == "cancelled" else "complete", run_id)).fetchone()
             event(db, row, status, self.actor)
+            if status == "approved" and self.tenant and self.actor:
+                payload = {"claim_id": str(row["id"]), "tenant": self.tenant,
+                           "vendor": row["vendor"], "receipt": row["receipt"],
+                           "yen": row["yen"], "currency": "JPY"}
+                db.execute("""INSERT INTO expense_erp_outbox (claim_id,tenant,payload)
+                    VALUES (%s,%s,%s)""", (row["id"], self.tenant, Jsonb(payload)))
             return public(row)
 
     def history(self):

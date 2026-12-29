@@ -337,8 +337,39 @@ el('confirm-correction').onclick = () => act(async () => {
   display(result.claim);
   el('status').focus();
 });
+let erpStatusTimer;
+async function refreshERP(run) {
+  if (current?.id !== run.id || run.status !== 'approved') return;
+  try {
+    const response = await fetch('/api/erp-status/' + encodeURIComponent(run.id));
+    if (current?.id !== run.id) return;
+    if (!response.ok) throw new Error('Status temporarily unavailable');
+    const item = await response.json();
+    if (current?.id !== run.id) return;
+    const names = {pending:'Waiting to synchronize', synchronized:'Synchronized locally',
+      manual_review:'Manual review required', not_exported:'Historical approval · not exported',
+      not_applicable:'Not applicable'};
+    el('erp-status-text').textContent = (names[item.state] || 'Unknown status') +
+      (item.reference ? ' · ' + item.reference : '') +
+      (item.attempts ? ' · Attempts ' + item.attempts : '') +
+      (item.last_error ? ' · ' + item.last_error : '');
+    if (item.state === 'pending') {
+      erpStatusTimer = setTimeout(() => refreshERP(run), 2500);
+    }
+  } catch {
+    if (current?.id === run.id) {
+      el('erp-status-text').textContent = 'Status unavailable · Refresh this claim';
+    }
+  }
+}
 function display(run) {
   clearTimeout(refreshTimer);
+  clearTimeout(erpStatusTimer);
+  el('erp-status-box').hidden = run.status !== 'approved';
+  if (run.status === 'approved') {
+    el('erp-status-text').textContent = 'Checking local ERP status…';
+    void refreshERP(run);
+  }
   current = run;
   previewing = false;
   comparison(run, run.receipt_scan, run.receipt_checks);

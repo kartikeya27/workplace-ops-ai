@@ -206,7 +206,7 @@ class Worker:
 
 def main():
     logging.basicConfig(level=logging.INFO)
-    ledger = Ledger(os.environ["WORKPLACE_PG_DSN"])
+    ledger = Ledger(os.environ["WORKPLACE_PG_DSN"], tenant=os.getenv("WORKPLACE_EXPENSE_TENANT"))
     client = redis.Redis.from_url(os.environ["WORKPLACE_REDIS_URL"], socket_connect_timeout=2,
                                   socket_timeout=3, retry_on_error=[])
     ledger.initialize()

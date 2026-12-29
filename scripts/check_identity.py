@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
-from .identity import ISSUER, USERS, credentials
+from .identity import ISSUER, NORTH, USERS, credentials
 
 BASE = "http://127.0.0.1:8011"
 
@@ -20,6 +20,7 @@ def sign_in(browser, name, password):
     page.click("#kc-login")
     expect(page.locator("#name")).to_have_text(name, timeout=15000)
     expect(page.locator("#role")).to_have_text(USERS[name])
+    expect(page.locator("#tenant")).to_have_text("North" if name in NORTH else "South")
     return page
 
 
@@ -64,6 +65,31 @@ def check(browser, passwords):
     assert events[0]["actor_name"] == "alice" and events[-1]["actor_name"] == "riley"
     assert events[-1]["action"] == "approved" and events[0]["actor_sub"] != events[-1]["actor_sub"]
     print("PASS  Independent local approval and read-only audit")
+
+    ben.fill("#receipt", key)
+    ben.click("#start")
+    expect(ben.locator("#status")).to_have_text("Needs attention")
+    expect(ben.locator("#trace")).to_contain_text("already have an approved claim")
+    expect(ben.locator("#trace li")).to_have_count(2)
+    expect(ben.locator("#approve")).to_be_hidden()
+    print("PASS  North duplicate stopped at the ledger")
+
+    maya = sign_in(browser, "maya", passwords["maya"])
+    other = submit(maya, key)
+    assert other != path
+    leo = sign_in(browser, "leo", passwords["leo"])
+    zoe = sign_in(browser, "zoe", passwords["zoe"])
+    for page, hidden in ((admin, other), (reviewer, other), (leo, path), (zoe, path)):
+        assert page.request.get(hidden).status == 404
+        assert page.request.get(hidden + "/events").status == 404
+    leo.locator("#history button").filter(has_text=key).filter(has_text="maya").first.click()
+    leo.click("#approve")
+    expect(leo.locator("#status")).to_have_text("Approved locally")
+    events = zoe.request.get(other + "/events").json()
+    assert events[0]["actor_name"] == "maya" and events[-1]["actor_name"] == "leo"
+    assert events[-1]["action"] == "approved"
+    assert admin.request.get(path + "/events").json()[-1]["actor_name"] == "riley"
+    print("PASS  South approved the same receipt independently. Cross-organization reads returned 404.")
 
     reviewer.click("#logout")
     reviewer.locator("#kc-logout").click()

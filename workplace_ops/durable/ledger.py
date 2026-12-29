@@ -12,6 +12,8 @@ from psycopg.rows import dict_row
 from .. import ai, expense_metrics, expenses
 from .telemetry import carrier, span
 
+TENANTS = ("north", "south")
+
 
 def use_expense_llm():
     # The Docker overlay changes only expense routing. Ticket summaries stay offline.
@@ -39,6 +41,7 @@ class Account:
     sub: str
     name: str
     role: str
+    tenant: str
 
 
 # Apply this scope before limiting results or aggregating metrics. The original
@@ -61,8 +64,13 @@ def duplicate(db, run):
 
 
 class Ledger:
-    def __init__(self, dsn, *, deadline_seconds=180, actor=None):
+    def __init__(self, dsn, *, deadline_seconds=180, actor=None, tenant=None):
+        if tenant is not None and tenant not in TENANTS:
+            raise ValueError("Unknown expense tenant.")
+        if actor and (tenant is None or actor.tenant != tenant):
+            raise PermissionError("Expense organization mismatch.")
         self._dsn = dsn
+        self.tenant = tenant
         self.deadline_seconds = deadline_seconds
         self.actor = actor
         self.owner = actor.sub if actor else None
@@ -72,7 +80,7 @@ class Ledger:
     def as_user(self, actor):
         if not actor or not actor.sub or actor.role not in {"employee", "reviewer", "administrator"}:
             raise PermissionError("Expense access required.")
-        return Ledger(self._dsn, deadline_seconds=self.deadline_seconds, actor=actor)
+        return Ledger(self._dsn, deadline_seconds=self.deadline_seconds, actor=actor, tenant=self.tenant)
 
     def require_submitter(self):
         if self.actor and self.actor.role not in ("employee", "reviewer"):
@@ -87,6 +95,17 @@ class Ledger:
             # Multiple API and worker processes may start at once.
             db.execute("SELECT pg_advisory_xact_lock(92104050)")
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            if self.tenant:
+                # Pin a database on first use. Only North can adopt the original
+                # signed-in ledger. A miswired worker or API must stop at startup.
+                db.execute("""CREATE TABLE IF NOT EXISTS expense_organization (
+                    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+                    tenant text NOT NULL)""")
+                db.execute("""INSERT INTO expense_organization (tenant)
+                    SELECT CASE WHEN EXISTS (SELECT 1 FROM expense_jobs) THEN 'north' ELSE %s END
+                    ON CONFLICT (singleton) DO NOTHING""", (self.tenant,))
+                if db.execute("SELECT tenant FROM expense_organization").fetchone()["tenant"] != self.tenant:
+                    raise RuntimeError("Expense database belongs to another organization.")
 
     @span("api", "expense.submit", parent={}, kind=SpanKind.PRODUCER)
     def submit(self, key, claim, draft=False):

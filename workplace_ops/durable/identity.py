@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .. import ai
 from .api import router
-from .ledger import Account, Ledger, use_expense_llm
+from .ledger import Account, Ledger, TENANTS, use_expense_llm
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 ORIGIN = "http://127.0.0.1:8011"
@@ -46,13 +46,18 @@ def identity_from(token, key, nonce):
         raise ValueError("Unconfirmed sign-in")
     name = claims.get("preferred_username")
     roles = claims.get("expense_roles")
-    if not isinstance(name, str) or not name or not isinstance(roles, list) or not claims["sub"]:
+    if (not isinstance(name, str) or not name or not isinstance(roles, list)
+            or not all(isinstance(r, str) for r in roles) or not claims["sub"]):
         raise ValueError("Missing identity or roles")
+    memberships = [r.removeprefix("tenant-") for r in roles if r.startswith("tenant-")]
+    if len(memberships) != 1 or memberships[0] not in TENANTS:
+        raise HTTPException(403, "Exactly one known expense organization is required.")
     # A read-only administrator never inherits spending authority.
     role = next((r for r in ("administrator", "reviewer", "employee") if r in roles), None)
     if not role:
         raise HTTPException(403, "No expense role assigned.")
-    return Session(Account(claims["sub"], name, role), token_urlsafe(32), claims["exp"])
+    account = Account(claims["sub"], name, role, memberships[0])
+    return Session(account, token_urlsafe(32), claims["exp"])
 
 
 class Login:
@@ -117,9 +122,15 @@ class Login:
         return session
 
 
-def create_app(ledger=None):
-    if ledger is None:
-        ledger = Ledger(os.environ["WORKPLACE_PG_DSN"])
+def create_app(ledgers=None):
+    if ledgers is None:
+        ledgers = {
+            "north": Ledger(os.environ["WORKPLACE_PG_DSN"], tenant="north"),
+            "south": Ledger(os.environ["WORKPLACE_SOUTH_PG_DSN"], tenant="south"),
+        }
+    for tenant, ledger in ledgers.items():
+        if tenant not in TENANTS or ledger.tenant != tenant:
+            raise ValueError("Invalid expense organization configuration.")
         ledger.initialize()
     internal = {"compose": "http://identity:8080", "local": "http://127.0.0.1:8188"}
     login = Login(internal[os.getenv("EXPENSE_IDP", "local")])
@@ -173,7 +184,10 @@ def create_app(ledger=None):
                     expense_model=ai.model_name() if live else "naive-bayes")
 
     def scoped(session=Depends(login.current)):
+        ledger = ledgers.get(session.account.tenant)
+        if ledger is None:
+            raise HTTPException(403, "Expense organization unavailable.")
         return ledger.as_user(session.account)
 
-    app.include_router(router(ledger, authorized_ledger=scoped))
+    app.include_router(router(None, authorized_ledger=scoped))
     return app

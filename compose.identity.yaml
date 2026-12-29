@@ -3,10 +3,37 @@ name: workplace-expense-identity
 services:
   ledger:
     extends: {file: compose.expenses.yaml, service: ledger}
+  ledger-south:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: south_reviewer
+      POSTGRES_PASSWORD: demo-south-local-only
+      POSTGRES_DB: south_reviews
+    volumes:
+      - south_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U south_reviewer -d south_reviews"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
   queue:
     extends: {file: compose.expenses.yaml, service: queue}
   worker:
     extends: {file: compose.expenses.yaml, service: worker}
+    environment:
+      WORKPLACE_EXPENSE_TENANT: north
+  worker-south:
+    extends: {file: compose.expenses.yaml, service: worker}
+    environment:
+      WORKPLACE_EXPENSE_TENANT: south
+      WORKPLACE_PG_DSN: &south_dsn postgresql://south_reviewer:demo-south-local-only@ledger-south:5432/south_reviews
+      WORKPLACE_REDIS_URL: redis://queue:6379/1
+      WORKPLACE_EXPENSE_TARGET: ${EXPENSE_SOUTH_TARGET:-loopback}
+    depends_on:
+      ledger-south:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
   identity:
     image: quay.io/keycloak/keycloak:26.6.3
     command: ["start-dev", "--import-realm", "--hostname=http://localhost:8188"]
@@ -15,6 +42,9 @@ services:
       - DEMO_BEN
       - DEMO_RILEY
       - DEMO_SAM
+      - DEMO_MAYA
+      - DEMO_LEO
+      - DEMO_ZOE
     ports:
       - "127.0.0.1:8188:8080"
     volumes:
@@ -25,6 +55,14 @@ services:
               "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     environment:
       EXPENSE_IDP: compose
+      WORKPLACE_SOUTH_PG_DSN: *south_dsn
+    depends_on:
+      ledger:
+        condition: service_healthy
+      ledger-south:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8011:8000"
     healthcheck:
@@ -34,3 +72,4 @@ services:
       retries: 30
 volumes:
   ledger_data:
+  south_data:

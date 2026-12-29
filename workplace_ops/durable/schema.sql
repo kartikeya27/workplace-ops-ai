@@ -101,3 +101,13 @@ CREATE TABLE IF NOT EXISTS expense_erp_outbox (
 );
 CREATE INDEX IF NOT EXISTS expense_erp_due ON expense_erp_outbox(due_at)
     WHERE state = 'pending';
+
+CREATE TABLE IF NOT EXISTS expense_erp_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    claim_id uuid NOT NULL REFERENCES expense_erp_outbox(claim_id),
+    happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    action text NOT NULL,
+    detail text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS expense_erp_event_history
+    ON expense_erp_events(claim_id,happened_at DESC);

@@ -44,3 +44,11 @@ CREATE TABLE IF NOT EXISTS expense_job_events (
     detail text NOT NULL,
     PRIMARY KEY (run_id, version)
 );
+
+-- Null owners belong to the original local simulation only.
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS owner_sub text;
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS owner_name text;
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS reviewer_name text;
+ALTER TABLE expense_job_events ADD COLUMN IF NOT EXISTS actor_sub text;
+ALTER TABLE expense_job_events ADD COLUMN IF NOT EXISTS actor_name text;
+CREATE INDEX IF NOT EXISTS expense_owner_history ON expense_jobs (owner_sub, updated_at DESC);

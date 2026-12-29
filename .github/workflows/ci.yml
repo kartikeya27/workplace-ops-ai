@@ -78,3 +78,23 @@ jobs:
       - name: Stop the test stack
         if: always()
         run: docker compose -f compose.expenses.yaml -f compose.tracing.yaml down
+
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser driver
+        run: |
+          python -m pip install 'playwright>=1.50,<2'
+          command -v google-chrome || python -m playwright install chromium --only-shell
+      - name: Start isolated Keycloak and two expense workers
+        run: python -m scripts.identity start
+      - name: Verify login, ownership, self-approval denial, audit and logout
+        run: python -m scripts.check_identity
+      - name: Stop identity demo
+        if: always()
+        run: python -m scripts.identity stop

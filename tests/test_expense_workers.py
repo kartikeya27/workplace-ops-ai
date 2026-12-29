@@ -418,3 +418,115 @@ def test_trace_survives_replay_without_claim_details(stack, monkeypatch):
     for s in spans.values():
         assert all(x not in s.to_json() for x in ("CONFIDENTIAL", "VENDORNAME", "Train fare", str(key)))
     provider.shutdown()
+
+
+def test_keycloak_token_validation():
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from workplace_ops.durable.identity import CLIENT, ISSUER, identity_from
+    from fastapi import HTTPException
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = int(time.time())
+    claims = dict(iss=ISSUER, aud=CLIENT, azp=CLIENT, iat=now, exp=now+300, sub="subject-1",
+                  preferred_username="alice", expense_roles=["employee"], nonce="fresh")
+
+    def check(**changes):
+        token = jwt.encode({**claims, **changes}, key, algorithm="RS256")
+        return identity_from(token, key.public_key(), "fresh")
+
+    assert check().account.role == "employee"
+    for invalid in (dict(iss="other"), dict(aud="other"), dict(azp="other"), dict(exp=now-60),
+                    dict(nonce="stale"), dict(sub=""), dict(expense_roles="reviewer")):
+        with pytest.raises((jwt.PyJWTError, ValueError)):
+            check(**invalid)
+    with pytest.raises(HTTPException) as denied:
+        check(expense_roles=["unrelated"])
+    assert denied.value.status_code == 403
+    assert check(expense_roles=["administrator", "reviewer"]).account.role == "administrator"
+
+
+def test_signed_api_permissions_and_audit(stack, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from workplace_ops.durable.identity import Account, COOKIE, Login, ORIGIN, Session
+    from workplace_ops.durable.identity import create_app as secured_app
+
+    db, worker = stack
+    app = secured_app(db)
+    base = "/api/expenses"
+    roles = {"alice": "employee", "ben": "employee", "riley": "reviewer", "sam": "administrator"}
+
+    def fake_exchange(self, code, nonce, verifier):
+        assert nonce and len(verifier) >= 43
+        return Session(Account("subject-" + code, code, roles[code]), uuid4().hex, int(time.time()) + 60)
+
+    monkeypatch.setattr(Login, "exchange", fake_exchange)
+
+    def sign_in(user):
+        api = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+        start = api.get("/auth/login")
+        params = parse_qs(urlsplit(start.headers["location"]).query)
+        assert params["code_challenge_method"] == ["S256"]
+        callback = dict(code=user, state=params["state"][0])
+        assert api.get("/auth/callback", params=callback).status_code == 303
+        assert api.get("/auth/callback", params=callback).status_code == 400
+        api.headers.update({"origin": ORIGIN, "X-Expense-CSRF": api.get("/api/ai/config").json()["csrf"]})
+        return api
+
+    anon = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+    payload = dict(request_id=str(uuid4()), **claim())
+    path = base + "/" + str(uuid4())
+    for address in (base, base + "/metrics", path, path + "/events", "/api/ai/config"):
+        assert anon.get(address).status_code == 401
+    for address in (base, path + "/run", path + "/decision"):
+        assert anon.post(address, json={}).status_code == 401
+    anon.get("/auth/login")
+    assert anon.get("/auth/callback?state=unknown&code=alice").status_code == 400
+
+    alice, ben, riley, sam = map(sign_in, roles)
+    for bad_headers in ({"X-Expense-CSRF": ""}, {"origin": "http://localhost:8010"}):
+        assert alice.post(base, json=payload, headers=bad_headers).status_code == 403
+    assert sam.post(base, json=payload).status_code == 403
+    assert alice.post(base, json={**payload, "owner_sub": "other"}).status_code == 422
+    draft = alice.post(base + "?draft=true", json=payload).json()
+    path = base + "/" + draft["id"]
+    assert alice.post(base, json=payload).json()["id"] == draft["id"]
+    assert ben.post(base, json=payload).status_code == 404
+    assert riley.get(path).status_code == 404
+    assert riley.post(path + "/run", json={"version": 0}).status_code == 404
+    assert alice.post(path + "/run", json={"version": 0}).status_code == 202
+    run = worker.tick(wait=False)
+    assert run["status"] == "review"
+    assert ben.get(path).status_code == ben.get(path + "/events").status_code == 404
+    assert ben.get(base).json() == [] and ben.get(base + "/metrics").json()["reviews"] == 0
+    assert alice.get(base + "/metrics").json()["reviews"] == 1
+    assert riley.get(base).json()[0]["id"] == draft["id"]
+    with pytest.raises(KeyError):
+        db.read(run["id"])  # Anonymous mode cannot reopen authenticated rows.
+    decision = dict(action="approve", version=run["version"])
+    url = path + "/decision"
+    assert ben.post(url, json=decision).status_code == 404
+    assert alice.post(url, json=decision).status_code == 403
+    assert sam.post(url, json=decision).status_code == 403
+    assert riley.post(url, json={**decision, "reviewer": "forged"}).status_code == 422
+    assert riley.post(url, json={**decision, "action": "cancel"}).status_code == 403
+    for _ in range(2):
+        approved = riley.post(url, json=decision).json()
+        assert approved["status"] == "approved" and approved["reviewer"] == "subject-riley"
+    log = sam.get(path + "/events").json()
+    assert [entry["actor_sub"] for entry in log if entry["actor_sub"]] == [
+        "subject-alice", "subject-alice", "subject-riley"]
+    assert log[-1]["actor_name"] == "riley"
+
+    own = riley.post(base, json=dict(request_id=str(uuid4()), **claim(receipt="T2"))).json()
+    ready = worker.tick(wait=False)
+    for action in ("approve", "reject"):
+        resp = riley.post(base + "/" + own["id"] + "/decision",
+                          json=dict(version=ready["version"], action=action))
+        assert resp.status_code == 403
+    assert riley.post(base + "/" + own["id"] + "/decision",
+                      json=dict(version=ready["version"], action="cancel")).json()["status"] == "cancelled"
+    old = alice.cookies.get(COOKIE)
+    assert alice.post("/auth/logout").status_code == 200
+    alice.cookies.set(COOKIE, old)
+    assert alice.get(base).status_code == 401

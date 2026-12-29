@@ -1,0 +1,67 @@
+{
+  "realm": "expenses",
+  "displayName": "WorkplaceOps · Expense review",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "sslRequired": "none",
+  "accessTokenLifespan": 900,
+  "roles": {"realm": [
+    {"name": "employee"}, {"name": "reviewer"}, {"name": "administrator"}
+  ]},
+  "clients": [{
+    "clientId": "expense-web",
+    "protocol": "openid-connect",
+    "publicClient": true,
+    "standardFlowEnabled": true,
+    "implicitFlowEnabled": false,
+    "directAccessGrantsEnabled": false,
+    "serviceAccountsEnabled": false,
+    "redirectUris": ["http://127.0.0.1:8011/auth/callback"],
+    "attributes": {
+      "pkce.code.challenge.method": "S256",
+      "post.logout.redirect.uris": "http://127.0.0.1:8011/expenses"
+    },
+    "protocolMappers": [{
+      "name": "expense roles",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-realm-role-mapper",
+      "config": {
+        "claim.name": "expense_roles",
+        "jsonType.label": "String",
+        "id.token.claim": "true",
+        "multivalued": "true"
+      }
+    }]
+  }],
+  "users": [
+    {
+      "id": "d20f4284-d7b9-4498-b591-482516c56323",
+      "username": "alice", "firstName": "Alice", "lastName": "Employee",
+      "email": "alice@example.test", "enabled": true, "emailVerified": true,
+      "realmRoles": ["employee"],
+      "credentials": [{"type": "password", "value": "${DEMO_ALICE}", "temporary": false}]
+    },
+    {
+      "id": "7ea8ef50-c1a7-4081-a3dc-449cbea70d72",
+      "username": "ben", "firstName": "Ben", "lastName": "Employee",
+      "email": "ben@example.test", "enabled": true, "emailVerified": true,
+      "realmRoles": ["employee"],
+      "credentials": [{"type": "password", "value": "${DEMO_BEN}", "temporary": false}]
+    },
+    {
+      "id": "6120c22c-86a1-4dd1-a391-cb78715a1d44",
+      "username": "riley", "firstName": "Riley", "lastName": "Reviewer",
+      "email": "riley@example.test", "enabled": true, "emailVerified": true,
+      "realmRoles": ["employee", "reviewer"],
+      "credentials": [{"type": "password", "value": "${DEMO_RILEY}", "temporary": false}]
+    },
+    {
+      "id": "ddebab84-fb40-4ed3-913b-0921390ff838",
+      "username": "sam", "firstName": "Sam", "lastName": "Administrator",
+      "email": "sam@example.test", "enabled": true, "emailVerified": true,
+      "realmRoles": ["administrator"],
+      "credentials": [{"type": "password", "value": "${DEMO_SAM}", "temporary": false}]
+    }
+  ]
+}

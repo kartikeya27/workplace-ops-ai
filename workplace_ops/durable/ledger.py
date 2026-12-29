@@ -1,5 +1,6 @@
 """PostgreSQL is authoritative for review state, scheduling and audit history."""
 from collections import Counter
+from dataclasses import dataclass
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -33,9 +34,24 @@ def public(row):
     return result
 
 
-def event(db, row, action):
-    db.execute("""INSERT INTO expense_job_events (run_id,version,action,detail)
-                  VALUES (%s,%s,%s,%s)""", (row["id"], row["version"], action, row["detail"]))
+@dataclass(frozen=True)
+class Account:
+    sub: str
+    name: str
+    role: str
+
+
+# Apply this scope before limiting results or aggregating metrics. The original
+# anonymous simulator cannot access a signed-in user's record, even by ID.
+VISIBLE = """(owner_sub IS NOT DISTINCT FROM %s OR (owner_sub IS NOT NULL AND
+              (%s OR (%s AND status IN ('review', 'approved', 'rejected')))))"""
+
+
+def event(db, row, action, actor=None):
+    db.execute("""INSERT INTO expense_job_events (run_id,version,action,detail,actor_sub,actor_name)
+                  VALUES (%s,%s,%s,%s,%s,%s)""",
+               (row["id"], row["version"], action, row["detail"],
+                actor.sub if actor else None, actor.name if actor else None))
 
 
 def duplicate(db, run):
@@ -45,9 +61,22 @@ def duplicate(db, run):
 
 
 class Ledger:
-    def __init__(self, dsn, *, deadline_seconds=180):
+    def __init__(self, dsn, *, deadline_seconds=180, actor=None):
         self._dsn = dsn
         self.deadline_seconds = deadline_seconds
+        self.actor = actor
+        self.owner = actor.sub if actor else None
+        self.scope = (self.owner, bool(actor and actor.role == "administrator"),
+                      bool(actor and actor.role == "reviewer"))
+
+    def as_user(self, actor):
+        if not actor or not actor.sub or actor.role not in {"employee", "reviewer", "administrator"}:
+            raise PermissionError("Expense access required.")
+        return Ledger(self._dsn, deadline_seconds=self.deadline_seconds, actor=actor)
+
+    def require_submitter(self):
+        if self.actor and self.actor.role not in ("employee", "reviewer"):
+            raise PermissionError("This account has read-only access.")
 
     def connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row, connect_timeout=4,
@@ -61,49 +90,67 @@ class Ledger:
 
     @span("api", "expense.submit", parent={}, kind=SpanKind.PRODUCER)
     def submit(self, key, claim, draft=False):
+        self.require_submitter()
         use_llm = use_expense_llm()
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         with self.connect() as db:
             row = db.execute("""
                 INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
-                                         planner,model,job,detail,trace_parent,deadline)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                                         planner,model,job,detail,trace_parent,owner_sub,owner_name,deadline)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                         CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
                 ON CONFLICT (request_key) DO NOTHING RETURNING *""",
                 (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
                  "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
-                 job, detail, carrier().get("traceparent"), draft, self.deadline_seconds)).fetchone()
+                 job, detail, carrier().get("traceparent"), self.owner,
+                 self.actor.name if self.actor else None, draft, self.deadline_seconds)).fetchone()
             if row:
-                event(db, row, "submitted")
+                event(db, row, "submitted", self.actor)
             else:
                 row = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
+                if row["owner_sub"] != self.owner:
+                    raise KeyError("Expense review not found")
                 if any(row[k] != value for k, value in claim.items()):
                     raise ValueError("This request ID already belongs to a different expense")
             return public(row)
 
     def read(self, run_id):
         with self.connect() as db:
-            return public(db.execute("SELECT * FROM expense_jobs WHERE id=%s", (run_id,)).fetchone())
+            return public(db.execute("SELECT * FROM expense_jobs WHERE id=%s AND " + VISIBLE,
+                                     (run_id, *self.scope)).fetchone())
 
     def start(self, run_id, version):
+        self.require_submitter()
         with self.connect() as db:
             row = db.execute("""UPDATE expense_jobs SET job='queued', version=version+1,
                 detail='Waiting for a worker.', updated_at=now(),
                 deadline=now() + %s * interval '1 second'
-                WHERE id=%s AND job='draft' AND version=%s RETURNING *""",
-                (self.deadline_seconds, run_id, version)).fetchone()
+                WHERE id=%s AND job='draft' AND version=%s
+                AND owner_sub IS NOT DISTINCT FROM %s RETURNING *""",
+                (self.deadline_seconds, run_id, version, self.owner)).fetchone()
             if row:
-                event(db, row, "queued")
+                event(db, row, "queued", self.actor)
                 return public(row)
-            current = public(db.execute("SELECT * FROM expense_jobs WHERE id=%s", (run_id,)).fetchone())
+            current = public(db.execute("""SELECT * FROM expense_jobs WHERE id=%s
+                                       AND owner_sub IS NOT DISTINCT FROM %s""",
+                                        (run_id, self.owner)).fetchone())
             if current["status"] == "running" and current["job"] != "draft":
                 return current  # Lost response to a successful start.
             raise ValueError("Review changed. Refresh before continuing.")
 
     def decide(self, run_id, version, action, reviewer):
         with self.connect() as db:
-            run = public(db.execute("SELECT * FROM expense_jobs WHERE id=%s FOR UPDATE",
-                                    (run_id,)).fetchone())
+            run = public(db.execute("SELECT * FROM expense_jobs WHERE id=%s AND " + VISIBLE +
+                                    " FOR UPDATE", (run_id, *self.scope)).fetchone())
+            if self.actor:
+                self.require_submitter()
+                mine = self.owner == run["owner_sub"]
+                if action == "cancel":
+                    if not mine:
+                        raise PermissionError("Only the submitter can cancel.")
+                elif mine or self.actor.role != "reviewer":
+                    raise PermissionError("A different reviewer must decide.")
+                reviewer = self.actor.sub
             if action == "approve":
                 # Serialize different claims on the same receipt. The unique partial
                 # index also protects the ledger against competing direct writes.
@@ -114,31 +161,35 @@ class Ledger:
             if result is None:
                 return run
             status, detail = result
-            row = db.execute("""UPDATE expense_jobs SET status=%s, detail=%s, reviewer=%s,
+            row = db.execute("""UPDATE expense_jobs SET status=%s, detail=%s, reviewer=%s, reviewer_name=%s,
                 job=%s, lease=NULL, lease_until=NULL, version=version+1, updated_at=now()
                 WHERE id=%s RETURNING *""",
                 (status, detail, None if status == "blocked" else reviewer,
+                 self.actor.name if self.actor and status != "blocked" else None,
                  "cancelled" if status == "cancelled" else "complete", run_id)).fetchone()
-            event(db, row, status)
+            event(db, row, status, self.actor)
             return public(row)
 
     def history(self):
         with self.connect() as db:
-            return db.execute("""SELECT id,vendor,receipt,yen,status,job,version FROM expense_jobs
-                                 ORDER BY updated_at DESC,id LIMIT 30""").fetchall()
+            return db.execute("SELECT id,vendor,receipt,yen,status,job,version,owner_sub,owner_name "
+                              "FROM expense_jobs WHERE " + VISIBLE +
+                              " ORDER BY updated_at DESC,id LIMIT 30", self.scope).fetchall()
 
     def events(self, run_id):
         with self.connect() as db:
-            rows = db.execute("""SELECT version,action,detail,happened_at FROM expense_job_events
-                                 WHERE run_id=%s ORDER BY version""", (run_id,)).fetchall()
+            rows = db.execute("""SELECT version,action,detail,happened_at,actor_name,actor_sub
+                FROM expense_job_events WHERE run_id=%s AND run_id IN
+                (SELECT id FROM expense_jobs WHERE """ + VISIBLE + ") ORDER BY version",
+                              (run_id, *self.scope)).fetchall()
             if not rows:
                 raise KeyError("Expense review not found")
             return rows
 
     def metrics(self):
         with self.connect() as db:
-            rows = db.execute("""SELECT status,trace,job,recoveries,attempts FROM expense_jobs
-                                 ORDER BY updated_at DESC,id LIMIT 100""").fetchall()
+            rows = db.execute("SELECT status,trace,job,recoveries,attempts FROM expense_jobs WHERE "
+                              + VISIBLE + " ORDER BY updated_at DESC,id LIMIT 100", self.scope).fetchall()
         return {**expense_metrics.summarize(rows, [row["trace"] for row in rows]),
                 "jobs": dict(Counter(row["job"] for row in rows)),
                 "worker_attempts": sum(row["attempts"] for row in rows),

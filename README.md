@@ -7,6 +7,10 @@ WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI
 
 **Python · FastAPI · LangGraph · Ollama · MCP · PostgreSQL · Redis · OpenTelemetry · Docker**
 
+## Signed-in expense reviews
+
+[Run the Keycloak demo](docs/EXPENSE_IDENTITY.md) on port 8011 to try employee, reviewer and administrator access. Employees see their own expenses. A different reviewer must approve each claim. Administrators can inspect the audit history without changing a decision. The signed-in demo has its own database.
+
 ## Who can approve a ¥6,800 train fare?
 
 A worker checks the receipt reference and searches for a duplicate. Llama 3.2 proposes the travel policy. If the local classifier agrees, the worker calls a read-only MCP tool to check the amount. Only a person can approve the claim. The review page links the decision to its saved evidence and a Jaeger trace.
@@ -40,7 +44,7 @@ The [original SQLite walkthrough](docs/EXPENSE_AGENT.md) runs on port 8000 with 
 
 | Workflow | What works locally | Real-world boundary |
 |---|---|---|
-| Expense review | JPY claims, offline or live policy selection, saved evidence, latency and token tracking | Synthetic data, demo reviewer labels and no payments |
+| Expense review | JPY claims, offline or live policy selection, saved evidence, latency and token tracking | Synthetic data, separate signed-in and simulated modes, no payments |
 | Ticket triage | Read a fictional helpdesk ticket; classify by rules; attach fictional endpoint evidence; select an on-duty engineer; create an idempotent approval proposal; write a local simulated assignment after review | No ServiceNow/Jira integration or real ticket writes |
 | AI handoff | Produce a traceable engineer handoff using rules + curated KB; optionally use locally hosted Ollama to draft from these facts | No LLM decision-making, privilege escalation, or automatic execution |
 | Compliance evidence | Normalize Mac/Windows records; map illustrative controls; export JSON snapshot + SHA-256 manifest; detect tampering | No real MDM API calls, immutability, attestation, or certified compliance |
@@ -75,7 +79,7 @@ The rules and device facts are the source of truth. A model can draft ticket exp
 1. Clone the project or open an existing checkout of the expense branch.
 
    ```bash
-   git clone --branch feature/expense-review-agent --single-branch https://github.com/kartikeya27/workplace-ops-ai.git
+   git clone https://github.com/kartikeya27/workplace-ops-ai.git
    cd workplace-ops-ai
    ```
 

@@ -23,10 +23,15 @@
       <p>Check a claim and inspect the evidence before making a decision.</p></div>
     <div class="runtime"><span id="engine">LangGraph</span><strong id="mode">Reading configuration…</strong></div>
   </header>
+  <section id="account" hidden aria-label="Signed-in account">
+    <div><strong id="name"></strong><span id="role"></span></div>
+    <span id="scope"></span>
+    <button type="button" id="logout" class="secondary">Sign out</button>
+  </section>
   <p id="message" role="alert"></p>
   <main>
     <div class="duo">
-      <section class="panel">
+      <section id="new-claim" class="panel">
         <div class="eyebrow">01 / Claim</div>
         <h2>New expense</h2>
         <p>Use a sample or enter a fictional expense in English.</p>
@@ -71,6 +76,7 @@
         </div>
         <div id="usage" hidden></div>
         <strong id="detail"></strong>
+        <p id="permission" hidden></p>
         <div id="controls" hidden>
           <button id="resume" class="primary">Resume checks</button>
           <button id="one" class="secondary">One step</button>
@@ -92,8 +98,8 @@
       <div><small>p95 latency</small><strong id="p95">—</strong></div>
       <div><small>Input / output tokens</small><strong id="tokens">—</strong></div>
     </section>
-    <section class="panel">
-      <div class="section-head"><div><div class="eyebrow">04 / History</div><h2>Recent reviews</h2></div>
+    <section class="panel" id="reviews">
+      <div class="section-head"><div><div class="eyebrow">04 / History</div><h2 id="history-title">Recent reviews</h2></div>
         <button id="reload" class="secondary">Refresh</button></div>
       <p id="workload" hidden></p>
       <div id="history"></div>

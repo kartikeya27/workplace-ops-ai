@@ -6,6 +6,8 @@ import time
 import httpx
 
 from .ledger import Ledger
+from .telemetry import carrier, span
+from opentelemetry.trace import SpanKind, StatusCode
 
 LOG = logging.getLogger("expense.erp_sync")
 MAX_ATTEMPTS = 6
@@ -24,7 +26,7 @@ class ERPClient:
 
     def post(self, payload):
         with httpx.Client(timeout=3, trust_env=False) as client:
-            response = client.post(self.base_url + "/entries", json=payload, headers=self.headers)
+            response = client.post(self.base_url + "/entries", json=payload, headers={**self.headers, **carrier()})
             response.raise_for_status()
             return response.json()["reference"]
 
@@ -49,7 +51,7 @@ class ERPSync:
         # Row lock held across a short, bounded local call so two workers cannot
         # deliver one claim simultaneously. A crash releases it; ERP is idempotent.
         with self.ledger.connect() as db:
-            row = db.execute("""SELECT o.* FROM expense_erp_outbox o
+            row = db.execute("""SELECT o.*, j.trace_parent FROM expense_erp_outbox o
                 JOIN expense_jobs j ON j.id=o.claim_id
                 WHERE o.tenant=%s AND j.status='approved'
                   AND o.state='pending' AND o.due_at <= now()
@@ -57,36 +59,42 @@ class ERPSync:
                 (self.ledger.tenant,)).fetchone()
             if row is None:
                 return False
-            try:
-                # Positive read evidence handles a previous post whose response
-                # was lost. Never overwrite another claim's ERP reference.
-                reference = self.client.lookup(row["tenant"], row["claim_id"])
-                if reference is None:
-                    reference = self.client.post(row["payload"])
-                if not isinstance(reference, str) or not reference.startswith("ERP-"):
-                    raise ValueError("Unexpected ERP reference.")
-                db.execute("""UPDATE expense_erp_outbox
-                    SET state='synchronized',erp_reference=%s,attempts=attempts+1,
-                        last_error=NULL WHERE claim_id=%s""",
-                    (reference, row["claim_id"]))
-                db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
-                    VALUES (%s,'synchronized',%s)""", (row["claim_id"], reference))
-            except Exception as exc:
-                attempt = row["attempts"] + 1
-                exhausted = attempt >= MAX_ATTEMPTS
-                delay = min(2 ** min(attempt, 6), 60)
-                db.execute("""UPDATE expense_erp_outbox
-                    SET state=%s,attempts=%s,last_error=%s,
-                        due_at=now()+(%s * interval '1 second')
-                    WHERE claim_id=%s""",
-                    ("manual_review" if exhausted else "pending", attempt,
-                     type(exc).__name__ + ": " + str(exc)[:200], delay, row["claim_id"]))
-                db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
-                    VALUES (%s,%s,%s)""",
-                    (row["claim_id"], "manual_review" if exhausted else "retry",
-                     type(exc).__name__ + ": " + str(exc)[:200]))
-                LOG.warning("ERP synchronization %s for claim %s: %s",
-                            "escalated" if exhausted else "scheduled for retry", row["claim_id"], type(exc).__name__)
+            with span("erp-sync", "erp.attempt", parent={"traceparent": row["trace_parent"]} if row["trace_parent"] else {}, tenant=self.ledger.tenant, attempt=row["attempts"] + 1) as attempt_span:
+                try:
+                    # Positive read evidence handles a previous post whose response
+                    # was lost. Never overwrite another claim's ERP reference.
+                    with span("erp-sync", "erp.lookup", kind=SpanKind.CLIENT):
+                        reference = self.client.lookup(row["tenant"], row["claim_id"])
+                    if reference is None:
+                        with span("erp-sync", "erp.post", kind=SpanKind.CLIENT):
+                            reference = self.client.post(row["payload"])
+                    if not isinstance(reference, str) or not reference.startswith("ERP-"):
+                        raise ValueError("Unexpected ERP reference.")
+                    db.execute("""UPDATE expense_erp_outbox
+                        SET state='synchronized',erp_reference=%s,attempts=attempts+1,
+                            last_error=NULL WHERE claim_id=%s""",
+                        (reference, row["claim_id"]))
+                    db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
+                        VALUES (%s,'synchronized',%s)""", (row["claim_id"], reference))
+                    attempt_span.set_attribute("outcome", "synchronized")
+                except Exception as exc:
+                    attempt_span.set_status(StatusCode.ERROR)
+                    attempt = row["attempts"] + 1
+                    exhausted = attempt >= MAX_ATTEMPTS
+                    attempt_span.set_attribute("outcome", "manual_review" if exhausted else "retry")
+                    delay = min(2 ** min(attempt, 6), 60)
+                    db.execute("""UPDATE expense_erp_outbox
+                        SET state=%s,attempts=%s,last_error=%s,
+                            due_at=now()+(%s * interval '1 second')
+                        WHERE claim_id=%s""",
+                        ("manual_review" if exhausted else "pending", attempt,
+                         type(exc).__name__ + ": " + str(exc)[:200], delay, row["claim_id"]))
+                    db.execute("""INSERT INTO expense_erp_events(claim_id,action,detail)
+                        VALUES (%s,%s,%s)""",
+                        (row["claim_id"], "manual_review" if exhausted else "retry",
+                         type(exc).__name__ + ": " + str(exc)[:200]))
+                    LOG.warning("ERP synchronization %s for claim %s: %s",
+                                "escalated" if exhausted else "scheduled for retry", row["claim_id"], type(exc).__name__)
             return True
 
 

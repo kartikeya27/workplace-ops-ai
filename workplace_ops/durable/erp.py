@@ -15,6 +15,9 @@ from uuid import UUID
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from .telemetry import span
+from opentelemetry.trace import SpanKind
+
 TENANTS = frozenset({"north", "south"})
 
 
@@ -98,18 +101,22 @@ def create_app(store=None):
         return {"status": "ok", "mode": "simulated"}
 
     @app.post("/entries")
-    def create(entry: ERPEntry, x_erp_token: str | None = Header(default=None)):
+    def create(entry: ERPEntry, x_erp_token: str | None = Header(default=None),
+               traceparent: str | None = Header(default=None)):
         check(x_erp_token, entry.tenant)
         try:
-            return store.post(entry)
+            with span("erp", "erp.store.post", parent={"traceparent": traceparent} if traceparent else {}, kind=SpanKind.SERVER):
+                return store.post(entry)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
     @app.get("/entries/{tenant}/{claim_id}")
-    def read(tenant: str, claim_id: UUID, x_erp_token: str | None = Header(default=None)):
+    def read(tenant: str, claim_id: UUID, x_erp_token: str | None = Header(default=None),
+               traceparent: str | None = Header(default=None)):
         check(x_erp_token, tenant)
         try:
-            item = store.read(tenant, claim_id)
+            with span("erp", "erp.store.lookup", parent={"traceparent": traceparent} if traceparent else {}, kind=SpanKind.SERVER):
+                item = store.read(tenant, claim_id)
         except KeyError as exc:
             raise HTTPException(404, "Unknown organization.") from exc
         if item is None:

@@ -19,12 +19,12 @@ TENANTS = frozenset({"north", "south"})
 
 
 class ERPEntry(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid")
     claim_id: UUID
     tenant: str
     vendor: str = Field(min_length=1)
     receipt: str = Field(min_length=1)
-    yen: int = Field(gt=0)
+    yen: int = Field(gt=0, strict=True)
     currency: str = "JPY"
 
 

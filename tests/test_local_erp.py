@@ -1,3 +1,4 @@
+import json
 """Free, no-Docker regression tests for the local idempotent ERP service."""
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ def payload(tenant="north", claim_id=None):
 def test_idempotent_and_persistent(tmp_path):
     db = tmp_path / "erp.sqlite"
     first = LocalERP(db)
-    claim = ERPEntry.model_validate(payload())
+    claim = ERPEntry.model_validate_json(json.dumps(payload()))
     a = first.post(claim)
     b = first.post(claim)
     assert a["created"] is True
@@ -26,7 +27,7 @@ def test_idempotent_and_persistent(tmp_path):
 
 def test_conflict_and_tenant_isolation(tmp_path):
     store = LocalERP(tmp_path / "erp.sqlite")
-    entry = ERPEntry.model_validate(payload())
+    entry = ERPEntry.model_validate_json(json.dumps(payload()))
     store.post(entry)
     assert store.read("south", entry.claim_id) is None
     import pytest

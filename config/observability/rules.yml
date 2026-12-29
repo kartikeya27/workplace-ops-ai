@@ -1,0 +1,45 @@
+groups:
+  - name: workplace-operations
+    rules:
+      - alert: WorkplaceExporterUnavailable
+        expr: up{job="workplace-ops"} == 0 or absent(up{job="workplace-ops"})
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Operations exporter unavailable
+      - alert: WorkplaceLedgerUnavailable
+        expr: workplace_ledger_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Tenant ledger unavailable
+      - alert: WorkplaceTenantMetricsMissing
+        expr: absent(workplace_ledger_up{tenant="north"}) or absent(workplace_ledger_up{tenant="south"})
+        for: 60s
+        labels:
+          severity: critical
+        annotations:
+          summary: Tenant availability metric missing
+      - alert: WorkplaceERPDelayed
+        expr: workplace_erp_oldest_pending_seconds > 60
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: ERP pending record older than 60 seconds
+      - alert: WorkplaceERPManualReview
+        expr: workplace_erp_records{state="manual_review"} > 0
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: ERP manual review required
+      - alert: WorkplaceExpenseFailed
+        expr: workplace_expense_jobs{state="failed"} > 0
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: Failed expense job records exist

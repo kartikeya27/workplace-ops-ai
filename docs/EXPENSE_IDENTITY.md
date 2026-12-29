@@ -44,6 +44,18 @@ The API discards the image and raw OCR text. It stages the extracted fields and 
 
 OCR can misread a receipt. Matching fields do not establish authenticity. **Remove** detaches the scan from the form and restores the optional reference-only workflow. That path leaves the document unverified.
 
+## Correct a mismatch
+
+Only the submitter can confirm a correction. Inspect the printed receipt first. If OCR misread it or left a field unreadable, scan a clearer image in a new claim.
+
+1. After the sample test, open the **¥6,900** entry under **My expenses** and choose **Review correction**. Check that the proposed amount is **¥6,800**. **Cancel** leaves both records untouched.
+2. Choose **Confirm correction**. The app opens your existing ¥6,800 review. Check that the history still shows two entries for this sample and the model call count stays the same. Use **View original** to see the failed check and the new `correction_linked` audit event.
+3. To exercise the other path, sign in as **maya** in South where the sample has no matching claim. Choose **Scan sample**, change the amount to `6900` **before** the first submission and choose **Queue review**. After it stops, review and confirm the correction. This time the worker checks the corrected amount, duplicate history and travel policy. **leo** can review the result.
+
+The API accepts the original claim ID and version. It uses that claim’s saved receipt fields and purchase description, even after the temporary scan expires. The original amount, failed check and evidence remain intact. An exact match requires the same submitter, description, vendor, receipt number, date, amount and extracted fields in the same organization. A matching active review, claim awaiting a reviewer or approved claim can be reused. A new correction gets its own checks and still requires a different reviewer.
+
+Confirmation and the audit link commit together. Retrying confirmation opens the linked claim. The original remains available under **Correction linked** in history. The browser test covers both paths and the database tests exercise concurrent confirmations.
+
 ## Try the same receipt in two organizations
 
 Use fictional data. Choose **Train fare** and set the receipt reference after selecting the sample. If North already has an approved `ACCESS-001`, start at step 3. Otherwise pick an unused reference and use it throughout.

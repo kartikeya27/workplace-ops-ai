@@ -102,6 +102,19 @@
         </div>
         <div id="usage" hidden></div>
         <strong id="detail"></strong>
+        <section id="correction" aria-label="Receipt correction" hidden>
+          <p id="correction-note"></p>
+          <button id="linked-claim" type="button" class="secondary" hidden>Open linked claim</button>
+          <button id="review-correction" type="button" class="primary" aria-controls="correction-preview"
+                  aria-expanded="false" hidden>Review correction</button>
+          <div id="correction-preview" hidden>
+            <strong>Check these changes against your receipt</strong>
+            <ul id="correction-values"></ul>
+            <p>We’ll open your matching claim if one exists. Otherwise, a new claim will go through all checks. The original stays in your history.</p>
+            <button id="confirm-correction" type="button" class="primary">Confirm correction</button>
+            <button id="cancel-correction" type="button" class="secondary">Cancel</button>
+          </div>
+        </section>
         <p id="permission" hidden></p>
         <div id="controls" hidden>
           <button id="resume" class="primary">Resume checks</button>

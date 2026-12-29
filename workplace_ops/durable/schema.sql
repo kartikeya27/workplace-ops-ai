@@ -64,3 +64,7 @@ CREATE INDEX IF NOT EXISTS expense_scans_expiry ON expense_receipt_scans (expire
 ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS scan_id uuid;
 ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS purchase_date date;
 ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS receipt_scan jsonb;
+
+-- A blocked original keeps its evidence and can point to just one replacement.
+ALTER TABLE expense_jobs ADD COLUMN IF NOT EXISTS correction_id uuid
+    REFERENCES expense_jobs(id) CHECK (correction_id <> id);

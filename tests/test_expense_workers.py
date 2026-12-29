@@ -992,7 +992,8 @@ def test_erp_status_permissions_manual_retry_and_audit(stack, monkeypatch):
                 SET state='manual_review', attempts=6, last_error='demo unavailable'
                 WHERE claim_id=%s""", (run["id"],))
         assert alice.post(url + "/retry").status_code == 403
-        assert zoe.post(url + "/retry").status_code == 403
+        # Cross-tenant claims are intentionally indistinguishable from missing claims.
+        assert zoe.post(url + "/retry").status_code == 404
         retried = sam.post(url + "/retry")
         assert retried.status_code == 200 and retried.json()["state"] == "pending"
         assert retried.json()["attempts"] == 0

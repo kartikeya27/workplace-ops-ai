@@ -8,6 +8,7 @@ from secrets import compare_digest, token_urlsafe
 from threading import Lock
 from time import time
 from urllib.parse import urlencode
+from uuid import UUID
 
 from cachetools import TTLCache
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -215,7 +216,7 @@ def create_app(ledgers=None):
         })
 
     @app.get("/api/erp-status/{run_id}")
-    def erp_status(run_id: __import__("uuid").UUID, db=Depends(scoped)):
+    def erp_status(run_id: UUID, db=Depends(scoped)):
         return invoke(db.erp_status, run_id)
 
     @app.get("/api/receipts/sample.png")

@@ -1,42 +1,50 @@
 # Signed-in expense reviews
 
-Use this stack to submit fictional expenses, verify who can see them and require a different person to approve them. It uses a separate Compose project and PostgreSQL volume. The existing simulations on ports 8000 and 8010 keep their own data. There is no payment integration.
+North and South are two fictional organizations. Each has its own expense history, reviewers, audit records, duplicate checks and metrics. Every approval requires another person. The demo never issues payments.
 
 ## Start on a Mac
 
-Open Docker Desktop and Ollama. Activate the project virtual environment and run the following commands from the project root. Leave ports 8011 and 8188 available.
+Open Docker Desktop and Ollama. From the project root, activate the Python environment and run the following commands. If you already have the earlier signed-in demo running, use `python -m scripts.identity stop` first to recreate Keycloak with the new memberships. The stop command retains both database volumes.
 
 ```bash
+source .venv/bin/activate
 python -m scripts.identity start --live
 python -m scripts.identity accounts
 open http://127.0.0.1:8011/expenses
 ```
 
-The first build downloads Keycloak and the application dependencies. For the offline classifier, omit `--live`. Use the exact address above. The browser visits Keycloak on localhost port 8188 for sign-in. Keep the terminal passwords private. They are random, local to this checkout and saved in the ignored file `artifacts/identity/accounts.json`.
+For the offline classifier, omit `--live`. Use the exact address above. The browser visits Keycloak on localhost port 8188 for sign-in. The other demos on ports 8000 and 8010 have separate data.
 
-| Account | Role | Permitted actions |
-|---|---|---|
-| alice, ben | Employee | Submit and view their own claims, start their drafts, cancel their open work and inspect their own history, metrics and audit records. |
-| riley | Reviewer | All employee actions for their own claims. Read other employees’ reviewable and decided claims, then approve or reject eligible claims submitted by someone else. |
-| sam | Administrator | Inspect all claims, including drafts, metrics and audit events. No submission, cancellation, approval or rejection. |
+Keep the generated passwords private. The launcher reuses the original four accounts in `artifacts/identity/accounts.json` and creates `artifacts/identity/south-accounts.json` for the three new users. Git ignores both files. The organization beside your name comes from your signed-in account. Sign out and confirm the Keycloak logout before switching accounts.
 
-## Verify the separation of duties
+| Role | North | South | Access inside the organization |
+|---|---|---|---|
+| Employee | alice, ben | maya | Submit, start drafts, cancel open work and see personal claims, metrics and audit events. |
+| Reviewer | riley | leo | Employee access plus review of other employees’ eligible and decided claims. Reviewers cannot approve or reject their own claims. |
+| Administrator | sam | zoe | Read-only access to every claim, including drafts, metrics and audit events. |
 
-1. Sign in as **alice**. Select **Train fare**, give it a new receipt such as `ACCESS-001` and select **Queue review**. Wait for **Ready for human review**. Alice has no approval button.
-2. Use **Sign out** and confirm the Keycloak logout. Sign in as **ben**. Alice’s claim should be absent.
-3. Sign in as **riley**. Select Alice’s claim under **Review queue and history**. Select **Approve locally**. Submit a separate fare using a fresh reference. Riley cannot decide that claim.
-4. Sign in as **sam**. Open Alice’s claim and select **Audit log**. The submission and decision events show distinct account names and subjects. Worker events have no human subject.
+## Try the same receipt in two organizations
 
-Repeat the steps with new receipt references. The shared receipt check prevents duplicate approvals across accounts. It reveals that a matching approval exists without identifying the other claimant.
+Use fictional data. Choose **Train fare** and set the receipt reference after selecting the sample. If North already has an approved `ACCESS-001`, start at step 3. Otherwise pick an unused reference and use it throughout.
 
-Run `python -m scripts.identity status` to inspect the services. Run `python -m scripts.identity stop` to stop this project and retain the ledger. Use `start --live` to reopen it.
+1. In North, submit as **alice**. Wait for **Ready for human review**. Alice cannot approve her own claim.
+2. Sign in as **riley**. Select Alice’s claim under **Review queue and history** and choose **Approve locally**.
+3. As **ben**, submit the same vendor and reference in North. **Duplicate search** stops the claim before any model call and hides the original claimant’s identity.
+4. In South, submit the same fare as **maya**. It should reach **Ready for human review**. As **leo**, approve Maya’s claim.
+5. As **zoe**, open **All reviews** and inspect the **Audit log**. Look for Maya’s submission and Leo’s approval. As **sam**, the matching approval belongs to Alice and Riley. Worker events have no human subject.
 
-## Implementation and tests
+The reference appears as `ACCESS001` after normalization. A second attempt in South will also stop once Leo approves it. Pick a fresh reference for another run.
 
-[The expense API](../workplace_ops/durable/identity.py) uses authorization code flow with PKCE and a single-use sign-in state. It verifies the ID token signature against Keycloak’s public keys and checks issuer, audience, authorized party, expiry and nonce. The browser receives an opaque HttpOnly session cookie. The app checks origin and a per-session CSRF value on writes. The server binds decisions to the signed subject. A caller-supplied reviewer label is rejected. The [ledger](../workplace_ops/durable/ledger.py) checks ownership and role before returning data or committing a decision. Access restrictions apply before history limits and metrics aggregation.
+## How isolation works
 
-The [browser test](../scripts/check_identity.py) uses a fresh Compose project in CI, signs in as all four users and exercises a direct self-approval request. It uses the offline classifier with real PostgreSQL, Redis and MCP. It creates synthetic claims and one local approval. The [integration suite](../tests/test_expense_workers.py) checks invalid tokens, stale sign-in state, request replay, hidden records, forged identity fields, CSRF and logout.
+The [sign-in service](../workplace_ops/durable/identity.py) verifies the Keycloak ID token, including its issuer, audience, authorized party, expiry and nonce. It requires exactly one recognized organization role. The server selects a fixed ledger from this membership. The request body cannot set the organization, submitter or reviewer. Authorization uses PKCE, single-use state, an HttpOnly session cookie, origin checks and a per-session CSRF value.
+
+The [Compose project](../compose.identity.yaml) retains the original PostgreSQL volume for North. South has a separate PostgreSQL service and volume. Each worker uses one ledger and one logical Redis database. North uses database 0 and South uses database 1. A persistent organization marker prevents an API or worker from starting on a ledger bound to a different organization. The [ledger](../workplace_ops/durable/ledger.py) also checks the account’s membership and role, filters before pagination or aggregation and verifies ownership at decision time.
+
+The [browser check](../scripts/check_identity.py) signs in all seven users through Keycloak in CI with real PostgreSQL, Redis and MCP and the offline classifier. It checks both approvals, the North duplicate, hidden claim and audit URLs, self-approval denial and logout. The [integration suite](../tests/test_expense_workers.py) also reuses a request ID across organizations, checks forged tenant fields and cross-organization decisions, and exercises ledger restarts.
 
 ## Local boundaries
 
-Use fictional data only. Keycloak runs in development mode over loopback HTTP. The realm has fixed demo subjects so that the same accounts retain ownership after restart. Sessions live in one API process for at most 15 minutes. Restarting that process clears them. Role changes take effect at the next login. The administrator is an audit reader, with no Keycloak administration privileges. This configuration does not provide production TLS, external identity provisioning, tenant isolation, remote session revocation or a tamper-proof audit store.
+Run `python -m scripts.identity status` to inspect the services. Use `python -m scripts.identity stop` to shut down the signed-in demo while preserving both ledgers.
+
+Keycloak runs in development mode over loopback HTTP with fixed demo subjects. The API is trusted with both database connections. Both organizations share the API process, Keycloak, Redis server and local model. This is application-level isolation with separate databases. It does not protect against a compromised host or API. Sessions last at most 15 minutes and end on API restart. Role changes apply at the next sign-in.

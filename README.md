@@ -9,7 +9,7 @@ WorkplaceOps AI runs expense reviews and IT support workflows on a local FastAPI
 
 ## Signed-in expense reviews
 
-[Run the Keycloak demo](docs/EXPENSE_IDENTITY.md) on port 8011 to try employee, reviewer and administrator access. Employees see their own expenses. A different reviewer must approve each claim. Administrators can inspect the audit history without changing a decision. The signed-in demo has its own database.
+[Run the Keycloak demo](docs/EXPENSE_IDENTITY.md) on port 8011. North and South each have a PostgreSQL ledger and worker queue. Try submitting the same receipt twice in North, then once in South. North stops the duplicate before calling the model. South can review its copy independently. Employees see their own claims, a different reviewer makes the decision and administrators can read their organization’s audit history.
 
 ## Who can approve a ¥6,800 train fare?
 

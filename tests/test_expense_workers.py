@@ -1,5 +1,6 @@
 """Opt-in integration tests. Isolate each run by PostgreSQL schema and Redis key."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import os
 import subprocess
 import sys
@@ -32,10 +33,16 @@ def stack(monkeypatch):
     monkeypatch.delenv("WORKPLACE_TRACE", raising=False)
     monkeypatch.setenv("WORKPLACE_AI_MODE", "deterministic")
     monkeypatch.delenv("WORKPLACE_EXPENSE_MODE", raising=False)
+    with isolated_stack() as services:
+        yield services
+
+
+@contextmanager
+def isolated_stack(tenant=None):
     key = "test_expense_" + uuid4().hex
     with psycopg.connect(DSN) as conn:
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(key)))
-    db = Ledger(make_conninfo(DSN, options="-c search_path=" + key))
+    db = Ledger(make_conninfo(DSN, options="-c search_path=" + key), tenant=tenant)
     client = redis.Redis.from_url(URL, socket_timeout=3)
     try:
         db.initialize()
@@ -429,36 +436,40 @@ def test_keycloak_token_validation():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = int(time.time())
     claims = dict(iss=ISSUER, aud=CLIENT, azp=CLIENT, iat=now, exp=now+300, sub="subject-1",
-                  preferred_username="alice", expense_roles=["employee"], nonce="fresh")
+                  preferred_username="alice", expense_roles=["employee", "tenant-north"], nonce="fresh")
 
     def check(**changes):
         token = jwt.encode({**claims, **changes}, key, algorithm="RS256")
         return identity_from(token, key.public_key(), "fresh")
 
     assert check().account.role == "employee"
+    assert check().account.tenant == "north"
+    assert check(expense_roles=["reviewer", "tenant-south"]).account.tenant == "south"
     for invalid in (dict(iss="other"), dict(aud="other"), dict(azp="other"), dict(exp=now-60),
                     dict(nonce="stale"), dict(sub=""), dict(expense_roles="reviewer")):
         with pytest.raises((jwt.PyJWTError, ValueError)):
             check(**invalid)
-    with pytest.raises(HTTPException) as denied:
-        check(expense_roles=["unrelated"])
-    assert denied.value.status_code == 403
-    assert check(expense_roles=["administrator", "reviewer"]).account.role == "administrator"
+    for roles in (["tenant-north"], ["employee"], ["reviewer", "tenant-elsewhere"],
+                  ["administrator", "tenant-north", "tenant-south"],
+                  ["employee", "tenant-north", "tenant-unknown"]):
+        with pytest.raises(HTTPException) as denied:
+            check(expense_roles=roles)
+        assert denied.value.status_code == 403
+    assert check(expense_roles=["administrator", "reviewer", "tenant-south"]).account.role == "administrator"
 
 
-def test_signed_api_permissions_and_audit(stack, monkeypatch):
+def signed_app(ledgers, monkeypatch):
     from urllib.parse import parse_qs, urlsplit
-    from workplace_ops.durable.identity import Account, COOKIE, Login, ORIGIN, Session
+    from workplace_ops.durable.identity import Account, Login, ORIGIN, Session
     from workplace_ops.durable.identity import create_app as secured_app
 
-    db, worker = stack
-    app = secured_app(db)
-    base = "/api/expenses"
-    roles = {"alice": "employee", "ben": "employee", "riley": "reviewer", "sam": "administrator"}
+    app = secured_app(ledgers)
+    from scripts.identity import NORTH, USERS
 
     def fake_exchange(self, code, nonce, verifier):
         assert nonce and len(verifier) >= 43
-        return Session(Account("subject-" + code, code, roles[code]), uuid4().hex, int(time.time()) + 60)
+        account = Account("subject-" + code, code, USERS[code], "north" if code in NORTH else "south")
+        return Session(account, uuid4().hex, int(time.time()) + 60)
 
     monkeypatch.setattr(Login, "exchange", fake_exchange)
 
@@ -473,6 +484,15 @@ def test_signed_api_permissions_and_audit(stack, monkeypatch):
         api.headers.update({"origin": ORIGIN, "X-Expense-CSRF": api.get("/api/ai/config").json()["csrf"]})
         return api
 
+    return app, sign_in
+
+
+def test_signed_api_permissions_and_audit(stack, monkeypatch):
+    from workplace_ops.durable.identity import COOKIE, ORIGIN
+
+    db, worker = stack
+    app, sign_in = signed_app({"north": Ledger(db._dsn, tenant="north")}, monkeypatch)
+    base = "/api/expenses"
     anon = TestClient(app, base_url=ORIGIN, follow_redirects=False)
     payload = dict(request_id=str(uuid4()), **claim())
     path = base + "/" + str(uuid4())
@@ -483,7 +503,7 @@ def test_signed_api_permissions_and_audit(stack, monkeypatch):
     anon.get("/auth/login")
     assert anon.get("/auth/callback?state=unknown&code=alice").status_code == 400
 
-    alice, ben, riley, sam = map(sign_in, roles)
+    alice, ben, riley, sam = map(sign_in, ("alice", "ben", "riley", "sam"))
     for bad_headers in ({"X-Expense-CSRF": ""}, {"origin": "http://localhost:8010"}):
         assert alice.post(base, json=payload, headers=bad_headers).status_code == 403
     assert sam.post(base, json=payload).status_code == 403
@@ -530,3 +550,72 @@ def test_signed_api_permissions_and_audit(stack, monkeypatch):
     assert alice.post("/auth/logout").status_code == 200
     alice.cookies.set(COOKIE, old)
     assert alice.get(base).status_code == 401
+
+
+def test_ledger_binding_and_legacy_upgrade(stack):
+    from workplace_ops.durable.ledger import Account
+
+    db, _ = stack
+    north = Ledger(db._dsn, tenant="north")
+    south = Ledger(db._dsn, tenant="south")
+    alice = Account("one", "alice", "employee", "north")
+    original = north.as_user(alice).submit(uuid4(), claim(), draft=True)
+    with pytest.raises(RuntimeError, match="another organization"):
+        south.initialize()
+    north.initialize()
+    north.initialize()
+    assert north.as_user(alice).read(original["id"]) == original
+    with pytest.raises(PermissionError):
+        south.as_user(alice)
+    with pytest.raises(RuntimeError, match="another organization"):
+        south.initialize()
+
+
+def test_signed_tenants_have_independent_claims_queues_and_decisions(stack, monkeypatch):
+    db, north_worker = stack
+    with isolated_stack("south") as (south, south_worker):
+        north = Ledger(db._dsn, tenant="north")
+        _, sign_in = signed_app({"north": north, "south": south}, monkeypatch)
+        alice, ben, riley, sam, maya, leo, zoe = map(
+            sign_in, ("alice", "ben", "riley", "sam", "maya", "leo", "zoe"))
+        base = "/api/expenses"
+        payload = dict(request_id=str(uuid4()), **claim(receipt="ACCESS001"))
+        assert alice.post(base, json={**payload, "tenant": "south"}).status_code == 422
+        draft = alice.post(base + "?draft=true", json=payload).json()
+        path = base + "/" + draft["id"]
+        assert maya.post(path + "/run", json={"version": 0}).status_code == 404
+        assert alice.post(path + "/run", json={"version": 0}).status_code == 202
+        assert south_worker.deliver(draft["id"]) is None
+        ready = north_worker.tick(wait=False)
+        assert ready["status"] == "review"
+        decision = dict(action="approve", version=ready["version"])
+        for client in (maya, leo, zoe):
+            assert client.get(base + "?tenant=north", headers={"X-Tenant": "north"}).json() == []
+            assert client.get(base + "/metrics").json()["reviews"] == 0
+            assert client.get(path).status_code == client.get(path + "/events").status_code == 404
+            for action in ("approve", "reject", "cancel"):
+                assert client.post(path + "/decision", json={**decision, "action": action}).status_code == 404
+        assert riley.post(path + "/decision", json=decision).json()["status"] == "approved"
+        duplicate = ben.post(base, json={**payload, "request_id": str(uuid4())}).json()
+        blocked = north_worker.tick(wait=False)
+        assert blocked["id"] == duplicate["id"] and blocked["status"] == "blocked"
+        assert [step["tool"] for step in blocked["trace"]] == ["receipt", "ledger"]
+
+        # Even identical request IDs and receipt numbers are local to the organization.
+        other = maya.post(base, json=payload).json()
+        assert other["id"] != draft["id"] and maya.post(base, json=payload).json() == other
+        assert north_worker.tick(wait=False) is None
+        other_path = base + "/" + other["id"]
+        reviewed = south_worker.tick(wait=False)
+        assert reviewed["id"] == other["id"] and reviewed["status"] == "review"
+        approve = dict(action="approve", version=reviewed["version"])
+        assert riley.post(other_path + "/decision", json=approve).status_code == 404
+        assert sam.get(other_path + "/events").status_code == 404
+        assert leo.post(other_path + "/decision", json=approve).json()["status"] == "approved"
+        assert zoe.get(other_path + "/events").json()[-1]["actor_name"] == "leo"
+        assert [row["owner_name"] for row in zoe.get(base).json()] == ["maya"]
+        assert zoe.get(base + "/metrics").json()["reviews"] == 1
+        assert sam.get(base + "/metrics").json()["reviews"] == 2
+        south.initialize()
+        with pytest.raises(RuntimeError, match="another organization"):
+            Ledger(south._dsn, tenant="north").initialize()

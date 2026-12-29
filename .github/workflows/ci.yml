@@ -91,9 +91,9 @@ jobs:
         run: |
           python -m pip install 'playwright>=1.50,<2'
           command -v google-chrome || python -m playwright install chromium --only-shell
-      - name: Start isolated Keycloak and two expense workers
+      - name: Start Keycloak and separate North and South ledgers
         run: python -m scripts.identity start
-      - name: Verify login, ownership, self-approval denial, audit and logout
+      - name: Verify organization boundaries, duplicate checks, approvals, audit and logout
         run: python -m scripts.check_identity
       - name: Stop identity demo
         if: always()

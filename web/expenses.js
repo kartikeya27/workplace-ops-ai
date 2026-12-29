@@ -23,8 +23,10 @@ function signedIn(info) {
   el('account').hidden = false;
   el('name').textContent = account.name;
   el('role').textContent = account.role;
-  el('scope').textContent = admin ? 'Read-only access to all reviews and audit logs.'
-    : reviewer ? 'You can decide claims submitted by others.' : 'Only your expenses are visible.';
+  const organization = account.tenant[0].toUpperCase() + account.tenant.slice(1);
+  el('tenant').textContent = organization;
+  el('scope').textContent = admin ? 'Read-only access to this organization’s reviews and audit logs.'
+    : reviewer ? 'You can decide other people’s claims in this organization.' : 'Only your expenses are visible.';
   el('history-title').textContent = admin ? 'All reviews' : reviewer ? 'Review queue and history' : 'My expenses';
   document.querySelector('label[for=reviewer]').remove();
   el('reviewer').remove();

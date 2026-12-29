@@ -115,6 +115,53 @@ class Ledger:
                 if db.execute("SELECT tenant FROM expense_organization").fetchone()["tenant"] != self.tenant:
                     raise RuntimeError("Expense database belongs to another organization.")
 
+    def policies(self):
+        """Read the current policy of this organization."""
+        if not self.tenant:
+            raise PermissionError("Organization policy requires sign-in.")
+        with self.connect() as db:
+            return self._current_policy(db)
+
+    def _current_policy(self, db):
+        row = db.execute("""SELECT version, travel_yen, software_yen, supplies_yen,
+                                  updated_at, updated_by FROM expense_policy_versions
+                            ORDER BY version DESC LIMIT 1""").fetchone()
+        if row is None:
+            raise RuntimeError("Missing organization expense policy.")
+        return dict(row)
+
+    def update_policy(self, expected_version, limits):
+        if self.actor is None or self.actor.role != "administrator":
+            raise PermissionError("Only the organization administrator can change policies.")
+        if type(expected_version) is not int or expected_version < 1:
+            raise ValueError("Invalid policy version.")
+        from ..expense_policy import LIMITS
+        if set(limits) != set(LIMITS) or any(
+            type(value) is not int or not 1 <= value <= 10_000_000 for value in limits.values()
+        ):
+            raise ValueError("Invalid expense policy limits.")
+        with self.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(92104051)")
+            current = self._current_policy(db)
+            if expected_version != current["version"]:
+                raise ValueError("Policy changed. Reload before saving.")
+            result = db.execute("""INSERT INTO expense_policy_versions
+                (version,travel_yen,software_yen,supplies_yen,updated_by)
+                VALUES (%s,%s,%s,%s,%s)
+                RETURNING version, travel_yen, software_yen, supplies_yen,
+                          updated_at,updated_by""",
+                (expected_version + 1, limits["travel"], limits["software"],
+                 limits["supplies"], self.actor.name)).fetchone()
+            return dict(result)
+
+    def policy_history(self):
+        if self.actor is None or self.actor.role != "administrator":
+            raise PermissionError("Only an administrator can view policy changes.")
+        with self.connect() as db:
+            return db.execute("""SELECT version,travel_yen,software_yen,supplies_yen,
+                                  updated_at,updated_by FROM expense_policy_versions
+                                  ORDER BY version DESC LIMIT 20""").fetchall()
+
     def save_scan(self, result):
         self.require_submitter()
         if not self.owner:
@@ -150,18 +197,20 @@ class Ledger:
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         if correction:
             detail = "Submitter confirmed the printed fields. All checks will run again."
+        policy = self._current_policy(db) if self.tenant else None
         row = db.execute("""
             INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
                                      planner,model,job,detail,trace_parent,owner_sub,owner_name,
-                                     scan_id,purchase_date,receipt_scan,deadline)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                                     scan_id,purchase_date,receipt_scan,policy_snapshot,deadline)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                     CASE WHEN %s THEN NULL ELSE now() + %s * interval '1 second' END)
             ON CONFLICT (request_key) DO NOTHING RETURNING *""",
             (uuid4(), key, claim["vendor"], claim["receipt"], claim["purpose"], claim["yen"],
              "ollama" if use_llm else "local", ai.model_name() if use_llm else "naive-bayes",
              job, detail, carrier().get("traceparent"), self.owner,
              self.actor.name if self.actor else None, claim.get("scan_id"), claim.get("purchase_date"),
-             Jsonb(scan) if scan is not None else None, draft, self.deadline_seconds)).fetchone()
+             Jsonb(scan) if scan is not None else None, Jsonb(policy) if policy is not None else None,
+             draft, self.deadline_seconds)).fetchone()
         if not row:
             row = db.execute("SELECT * FROM expense_jobs WHERE request_key=%s", (key,)).fetchone()
             return self._replay(row, claim)

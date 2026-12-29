@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 from cachetools import TTLCache
 from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 import httpx
 import jwt
@@ -190,6 +191,28 @@ def create_app(ledgers=None):
         if ledger is None:
             raise HTTPException(403, "Expense organization unavailable.")
         return ledger.as_user(session.account)
+
+
+    class PolicyChange(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        version: int = Field(ge=1)
+        travel: int = Field(ge=1, le=10000000)
+        software: int = Field(ge=1, le=10000000)
+        supplies: int = Field(ge=1, le=10000000)
+
+    @app.get("/api/expense-policies")
+    def current_policies(db=Depends(scoped)):
+        return invoke(db.policies)
+
+    @app.get("/api/expense-policies/history")
+    def policy_history(db=Depends(scoped)):
+        return invoke(db.policy_history)
+
+    @app.post("/api/expense-policies")
+    def update_policies(body: PolicyChange, db=Depends(scoped)):
+        return invoke(db.update_policy, body.version, {
+            "travel": body.travel, "software": body.software, "supplies": body.supplies
+        })
 
     @app.get("/api/receipts/sample.png")
     def sample_receipt(db=Depends(scoped)):

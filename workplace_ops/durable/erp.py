@@ -85,8 +85,8 @@ def create_app(store=None):
     store = store or LocalERP(os.environ.get("WORKPLACE_ERP_SQLITE", "/tmp/workplace-local-erp.db"))
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
-    def check(secret):
-        expected = os.environ.get("WORKPLACE_ERP_TOKEN")
+    def check(secret, tenant):
+        expected = os.environ.get("WORKPLACE_ERP_TOKEN_" + tenant.upper())
         if not expected or not secret or len(secret) != len(expected):
             raise HTTPException(403, "ERP service authentication required.")
         from secrets import compare_digest
@@ -99,7 +99,7 @@ def create_app(store=None):
 
     @app.post("/entries")
     def create(entry: ERPEntry, x_erp_token: str | None = Header(default=None)):
-        check(x_erp_token)
+        check(x_erp_token, entry.tenant)
         try:
             return store.post(entry)
         except ValueError as exc:
@@ -107,7 +107,7 @@ def create_app(store=None):
 
     @app.get("/entries/{tenant}/{claim_id}")
     def read(tenant: str, claim_id: UUID, x_erp_token: str | None = Header(default=None)):
-        check(x_erp_token)
+        check(x_erp_token, tenant)
         try:
             item = store.read(tenant, claim_id)
         except KeyError as exc:

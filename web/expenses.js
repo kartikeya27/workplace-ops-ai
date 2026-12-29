@@ -353,6 +353,10 @@ async function refreshERP(run) {
       (item.reference ? ' · ' + item.reference : '') +
       (item.attempts ? ' · Attempts ' + item.attempts : '') +
       (item.last_error ? ' · ' + item.last_error : '');
+    el('erp-retry').hidden = !(account?.role === 'administrator' &&
+      item.state === 'manual_review');
+    el('erp-events').hidden = !['administrator', 'reviewer'].includes(account?.role);
+    el('erp-events').href = '/api/erp-status/' + encodeURIComponent(run.id) + '/events';
     if (item.state === 'pending') {
       erpStatusTimer = setTimeout(() => refreshERP(run), 2500);
     }
@@ -362,10 +366,21 @@ async function refreshERP(run) {
     }
   }
 }
+el('erp-retry').onclick = () => act(async () => {
+  if (!current || current.status !== 'approved' || account?.role !== 'administrator') return;
+  const run = current;
+  const response = await fetch('/api/erp-status/' + encodeURIComponent(run.id) + '/retry', {
+    method:'POST', headers:{'X-Expense-CSRF': csrf}
+  });
+  if (!response.ok) throw new Error('ERP retry was not accepted');
+  await refreshERP(run);
+});
 function display(run) {
   clearTimeout(refreshTimer);
   clearTimeout(erpStatusTimer);
   el('erp-status-box').hidden = run.status !== 'approved';
+  el('erp-retry').hidden = true;
+  el('erp-events').hidden = true;
   if (run.status === 'approved') {
     el('erp-status-text').textContent = 'Checking local ERP status…';
   }

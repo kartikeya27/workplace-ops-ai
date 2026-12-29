@@ -33,9 +33,10 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
-    entrypoint: ["/bin/sh", "-ec", "test -n \"$GF_SECURITY_ADMIN_PASSWORD\" || { echo 'Set OPS_GRAFANA_PASSWORD before starting Grafana'; exit 1; }; exec /run.sh"]
+    entrypoint: ["/bin/sh", "/etc/workplace/grafana-start.sh"]
     volumes:
       - ops_grafana:/var/lib/grafana
+      - ./config/observability/grafana/start.sh:/etc/workplace/grafana-start.sh:ro
       - ./config/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./config/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./config/observability/grafana/dashboards:/var/lib/workplace-dashboards:ro

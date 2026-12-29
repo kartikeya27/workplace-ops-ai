@@ -43,7 +43,8 @@ services:
               "--factory", "--host", "0.0.0.0", "--port", "8099", "--no-access-log"]
     environment:
       WORKPLACE_ERP_SQLITE: /data/erp.sqlite
-      WORKPLACE_ERP_TOKEN: &erp_token local-simulator-internal-token
+      WORKPLACE_ERP_TOKEN_NORTH: &erp_north_token local-simulator-north-token
+      WORKPLACE_ERP_TOKEN_SOUTH: &erp_south_token local-simulator-south-token
     volumes:
       - erp_data:/data
     healthcheck:
@@ -57,7 +58,7 @@ services:
     environment:
       WORKPLACE_EXPENSE_TENANT: north
       WORKPLACE_ERP_URL: http://erp:8099
-      WORKPLACE_ERP_TOKEN: *erp_token
+      WORKPLACE_ERP_TOKEN: *erp_north_token
     depends_on:
       ledger:
         condition: service_healthy
@@ -70,7 +71,7 @@ services:
       WORKPLACE_EXPENSE_TENANT: south
       WORKPLACE_PG_DSN: *south_dsn
       WORKPLACE_ERP_URL: http://erp:8099
-      WORKPLACE_ERP_TOKEN: *erp_token
+      WORKPLACE_ERP_TOKEN: *erp_south_token
     depends_on:
       ledger-south:
         condition: service_healthy

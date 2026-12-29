@@ -197,7 +197,11 @@ class Ledger:
         job, detail = ("draft", "Saved for later.") if draft else ("queued", "Waiting for a worker.")
         if correction:
             detail = "Submitter confirmed the printed fields. All checks will run again."
-        policy = self._current_policy(db) if self.tenant else None
+        policy = None
+        if self.tenant:
+            current = self._current_policy(db)
+            policy = {key: current[key] for key in ("version", "travel_yen",
+                                                      "software_yen", "supplies_yen")}
         row = db.execute("""
             INSERT INTO expense_jobs(id,request_key,vendor,receipt,purpose,yen,
                                      planner,model,job,detail,trace_parent,owner_sub,owner_name,

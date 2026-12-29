@@ -121,3 +121,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f3d6
   #scan-result td:last-child{grid-area:1/2}
   #scan-result td:nth-child(2)::before,#scan-result td:nth-child(3)::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;margin-bottom:2px}
 }
+
+#policy-admin{margin-bottom:16px}
+#policy-admin .policy-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#policy-admin .policy-fields input{width:100%;box-sizing:border-box}
+#policy-admin button{margin-right:8px}
+#policy-version,#policy-feedback{font-size:13px;color:var(--muted);margin:8px 0}
+#policy-feedback{color:var(--aqua)}
+#policy-history p{padding:8px 0;border-bottom:1px solid var(--line)}
+@media(max-width:620px){#policy-admin .policy-fields{grid-template-columns:1fr}}

@@ -29,20 +29,21 @@ def verify_tools(tools):
         schema = tool.inputSchema
         if (not hints or hints.readOnlyHint is not True or hints.destructiveHint is not False
                 or hints.openWorldHint is not False or hints.idempotentHint is not True
-                or schema.get("required") != ["amount_yen"]
-                or set(schema.get("properties", {})) != {"amount_yen"}
+                or set(schema.get("required", [])) != {"amount_yen", "limit_yen"}
+                or set(schema.get("properties", {})) != {"amount_yen", "limit_yen"}
                 or schema["properties"]["amount_yen"].get("type") != "integer"
+                or schema["properties"]["limit_yen"].get("type") != "integer"
                 or not tool.outputSchema):
             raise InvalidTool()
 
 
-def validate(result, category, amount):
+def validate(result, category, amount, limit):
     data = result.structuredContent
     if (result.isError or not isinstance(data, dict)
             or set(data) != {"category", "limit_yen", "within_limit"}
             or data["category"] != category or type(data["limit_yen"]) is not int
-            or data["limit_yen"] != LIMITS[category]
-            or data["within_limit"] is not (amount <= LIMITS[category])):
+            or data["limit_yen"] != limit
+            or data["within_limit"] is not (amount <= limit)):
         raise InvalidTool()
     return data
 
@@ -63,9 +64,9 @@ async def session():
         yield client
 
 
-async def invoke(client, name, amount, context):
+async def invoke(client, name, amount, limit, context):
     with anyio.fail_after(3):
-        return await client.call_tool(name, {"amount_yen": amount}, meta=context)
+        return await client.call_tool(name, {"amount_yen": amount, "limit_yen": limit}, meta=context)
 
 
 class PolicyClient:
@@ -78,8 +79,10 @@ class PolicyClient:
         self.client = None
         self.stack.close()
 
-    def check(self, category, amount):
-        if category not in NAMES or type(amount) is not int or not 1 <= amount <= 10_000_000:
+    def check(self, category, amount, limit=None):
+        limit = LIMITS[category] if limit is None and category in LIMITS else limit
+        if (category not in NAMES or type(amount) is not int or not 1 <= amount <= 10_000_000
+                or type(limit) is not int or not 1 <= limit <= 10_000_000):
             raise ValueError("Invalid expense policy arguments")
         name = NAMES[category]
         started = monotonic()
@@ -89,8 +92,8 @@ class PolicyClient:
                 if self.client is None:
                     self.portal = self.stack.enter_context(start_blocking_portal())
                     self.client = self.stack.enter_context(self.portal.wrap_async_context_manager(session()))
-                result = self.portal.call(invoke, self.client, name, amount, carrier())
-                evidence.update(validate(result, category, amount))
+                result = self.portal.call(invoke, self.client, name, amount, limit, carrier())
+                evidence.update(validate(result, category, amount, limit))
             except Exception as exc:
                 # Do not log or persist an arbitrary tool reply, exception or stderr.
                 activity.set_status(StatusCode.ERROR)

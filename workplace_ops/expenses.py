@@ -116,7 +116,8 @@ def observe(run, tool, *, duplicate_found=False):
     reason = policy.selection_error(run["purpose"], tool)
     if reason:
         return False, reason
-    limit = policy.LIMITS[tool]
+    snapshot = run.get("policy_snapshot")
+    limit = (snapshot[tool + "_yen"] if snapshot else policy.LIMITS[tool])
     return run["yen"] <= limit, f"{tool.capitalize()} limit JPY {limit:,}. Claim JPY {run['yen']:,}."
 
 

@@ -127,7 +127,8 @@ class Worker:
         if tool in policy.LIMITS and not policy.selection_error(previous["purpose"], tool):
             if self.policies is not None:
                 # Do not hold a database lock while waiting for the policy server.
-                mcp = self.policies.check(tool, previous["yen"])
+                mcp = self.policies.check(tool, previous["yen"],
+                    previous["policy_snapshot"][tool + "_yen"] if previous.get("policy_snapshot") else policy.LIMITS[tool])
             elif previous["trace"][-1].get("mcp", {}).get("error"):
                 mcp = {"error": "disabled", "name": "check_" + tool}
         with self.ledger.connect() as db:

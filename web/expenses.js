@@ -21,6 +21,10 @@ function signedIn(info) {
   const admin = account.role === 'administrator';
   const reviewer = account.role === 'reviewer';
   el('attachment').hidden = admin;
+  if (admin) {
+    el('policy-admin').hidden = false;
+    loadPolicies();
+  }
   el('scan-help').hidden = admin;
   el('account').hidden = false;
   el('name').textContent = account.name;
@@ -53,6 +57,65 @@ el('logout').onclick = async () => {
 window.addEventListener('pageshow', event => {
   if (account && event.persisted) location.reload();
 });
+
+
+let policyVersion = null;
+async function policyRequest(path = '', body = null) {
+  const options = body ? {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Expense-CSRF': csrf},
+    body: JSON.stringify(body)
+  } : {};
+  const response = await fetch('/api/expense-policies' + path, options);
+  if (response.status === 401) { location.replace('/expenses'); return null; }
+  const payload = await response.json();
+  if (!response.ok) throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Policy request failed');
+  return payload;
+}
+async function loadPolicies() {
+  try {
+    const [currentPolicy, history] = await Promise.all([
+      policyRequest(), policyRequest('/history')
+    ]);
+    if (!currentPolicy) return;
+    policyVersion = currentPolicy.version;
+    for (const key of ['travel', 'software', 'supplies']) {
+      el('policy-' + key).value = currentPolicy[key + '_yen'];
+    }
+    el('policy-version').textContent = 'Active version ' + policyVersion + ' · ' + account.tenant.toUpperCase();
+    const container = el('policy-history');
+    container.replaceChildren();
+    for (const item of history || []) {
+      const row = node('p', 'v' + item.version + ' · Travel ' + amount(item.travel_yen) +
+        ' · Software ' + amount(item.software_yen) + ' · Supplies ' + amount(item.supplies_yen) +
+        ' · Updated by ' + item.updated_by);
+      container.append(row);
+    }
+    el('policy-feedback').textContent = '';
+  } catch (error) {
+    el('policy-feedback').textContent = error.message;
+  }
+}
+el('policy-refresh').onclick = () => loadPolicies();
+el('policy-form').onsubmit = async event => {
+  event.preventDefault();
+  if (policyVersion === null || !el('policy-form').reportValidity()) return;
+  const button = el('policy-save');
+  button.disabled = true;
+  try {
+    await policyRequest('', {
+      version: policyVersion,
+      ...Object.fromEntries(['travel','software','supplies'].map(k =>
+        [k, Number(el('policy-' + k).value)]))
+    });
+    await loadPolicies();
+    el('policy-feedback').textContent = 'Policy saved. Future claims use this version.';
+  } catch (error) {
+    el('policy-feedback').textContent = error.message + '. Reload the policy before retrying.';
+  } finally {
+    button.disabled = false;
+  }
+};
 
 let tracing = false;
 function showTraceLink(run) {
@@ -290,7 +353,7 @@ function display(run) {
   }
   const paused = !run.job && run.status === 'running' && run.trace.at(-1)?.tool === 'planner_error';
   el('idle').hidden = true;
-  el('revision').textContent = 'Saved · v' + run.version;
+  el('revision').textContent = 'Saved · v' + run.version + (run.policy_snapshot ? ' · Policy v' + run.policy_snapshot.version : '');
   el('status').textContent = paused ? 'Paused for retry' : states[run.status];
   el('status').dataset.state = paused ? 'paused' : run.status;
   const name = run.planner === 'ollama' ? 'Ollama · ' + run.model : 'Local · Naive Bayes';

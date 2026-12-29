@@ -124,6 +124,16 @@ def check(browser, passwords):
 
     admin = sign_in(browser, "sam", passwords["sam"])
     expect(admin.locator("#claim")).to_be_hidden()
+    expect(admin.locator("#policy-admin")).to_be_visible()
+    expect(admin.locator("#policy-version")).to_contain_text("Active version")
+    before_policy = admin.request.get(BASE + "/api/expense-policies").json()
+    admin.fill("#policy-travel", str(before_policy["travel_yen"] + 1000))
+    admin.click("#policy-save")
+    expect(admin.locator("#policy-version")).to_contain_text(
+        "Active version " + str(before_policy["version"] + 1))
+    assert ben.request.get(BASE + "/api/expense-policies").json()["travel_yen"] == before_policy["travel_yen"] + 1000
+    assert ben.locator("#policy-admin").is_hidden()
+    print("PASS  North administrator saved a new spending policy version")
     admin.locator("#history button").filter(has_text=key + "X").first.click()
     expect(admin.locator("#permission")).to_contain_text("Read-only")
     expect(admin.locator("#approve")).to_be_hidden()

@@ -310,7 +310,7 @@ def test_real_mcp_session_checks_each_limit_with_only_the_amount(stack, monkeypa
                 job = db.submit(uuid4(), claim(purpose=description, yen=yen))
                 result = worker.deliver(job["id"])
                 record = result["trace"][-1]["mcp"]
-                assert seen[-1] == ("check_" + name, {"amount_yen": yen})
+                assert seen[-1] == ("check_" + name, {"amount_yen": yen, "limit_yen": limit})
                 assert record["limit_yen"] == limit and record["within_limit"] == (yen == limit)
                 assert result["status"] == ("review" if yen == limit else "blocked")
         for changes in ({"receipt": ""}, {"purpose": "Taxi and a headset"},
@@ -838,3 +838,47 @@ def test_correction_cannot_bypass_duplicate_or_unreadable_receipt(stack):
             alice.correct(row["id"], row["version"])
     with pytest.raises(PermissionError):
         db.correct(original["id"], original["version"])
+
+
+def test_organization_policy_versions_and_snapshot(stack, monkeypatch):
+    from workplace_ops.durable.ledger import Account
+    db, worker = stack
+    north = Ledger(db._dsn, tenant="north")
+    admin = north.as_user(Account("admin", "sam", "administrator", "north"))
+    alice = north.as_user(Account("a", "alice", "employee", "north"))
+    assert admin.policies()["travel_yen"] == 20000
+    first = alice.submit(uuid4(), claim(yen=6000))
+    updated = admin.update_policy(1, {"travel": 5000, "software": 12000, "supplies": 5000})
+    assert updated["version"] == 2
+    assert first["policy_snapshot"]["travel_yen"] == 20000
+    assert admin.policies()["travel_yen"] == 5000
+    after = alice.submit(uuid4(), claim(receipt="T2",yen=6000))
+    assert after["policy_snapshot"]["travel_yen"] == 5000
+    assert worker.deliver(first["id"])["status"] == "review"
+    assert worker.deliver(after["id"])["status"] == "blocked"
+    with pytest.raises(ValueError):
+        admin.update_policy(1, {"travel": 8000, "software": 12000, "supplies": 5000})
+    with pytest.raises(PermissionError):
+        alice.update_policy(2, {"travel": 8000, "software": 12000, "supplies": 5000})
+    assert [row["version"] for row in admin.policy_history()] == [2, 1]
+
+
+def test_policy_isolation_and_admin_http_permissions(stack, monkeypatch):
+    db, _ = stack
+    with isolated_stack("south") as (south, _):
+        north = Ledger(db._dsn, tenant="north")
+        _, login = signed_app({"north": north, "south": south}, monkeypatch)
+        alice, sam, maya, zoe = map(login, ("alice", "sam", "maya", "zoe"))
+        path = "/api/expense-policies"
+        assert alice.get(path).json()["travel_yen"] == 20000
+        assert alice.get(path + "/history").status_code == 403
+        body = {"version": 1, "travel": 7000, "software": 12000, "supplies": 5000}
+        assert alice.post(path, json=body).status_code == 403
+        assert sam.post(path, json=body).json()["version"] == 2
+        assert sam.post(path, json=body).status_code == 409
+        assert zoe.get(path).json()["version"] == 1
+        assert maya.get(path).json()["travel_yen"] == 20000
+        assert zoe.post(path, json={"version": 1, "travel": 9000,
+                                      "software": 12000, "supplies": 5000}).json()["version"] == 2
+        assert sam.get(path).json()["travel_yen"] == 7000
+        assert zoe.get(path).json()["travel_yen"] == 9000

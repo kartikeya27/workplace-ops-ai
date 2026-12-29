@@ -29,6 +29,23 @@
     <span id="scope"></span>
     <button type="button" id="logout" class="secondary">Sign out</button>
   </section>
+  <section id="policy-admin" class="panel" hidden aria-label="Organization spending policies">
+    <div class="eyebrow">Organization settings</div>
+    <h2>Expense policy limits</h2>
+    <p>Only administrators can edit these fictional limits. New claims keep the version in effect when submitted.</p>
+    <form id="policy-form">
+      <div class="policy-fields">
+        <div><label for="policy-travel">Travel (JPY)</label><input id="policy-travel" type="number" required min="1" max="10000000" step="1"></div>
+        <div><label for="policy-software">Software (JPY)</label><input id="policy-software" type="number" required min="1" max="10000000" step="1"></div>
+        <div><label for="policy-supplies">Supplies (JPY)</label><input id="policy-supplies" type="number" required min="1" max="10000000" step="1"></div>
+      </div>
+      <p id="policy-version"></p>
+      <button id="policy-save" class="primary" type="submit">Save policy version</button>
+      <button id="policy-refresh" class="secondary" type="button">Reload</button>
+      <p id="policy-feedback" role="status"></p>
+    </form>
+    <details><summary>Policy version history</summary><div id="policy-history"></div></details>
+  </section>
   <p id="message" role="alert"></p>
   <main>
     <div class="duo">
@@ -71,7 +88,7 @@
           <button class="secondary" id="save" type="button">Save for later</button>
         </form>
         <details><summary>How the checks work</summary>
-          <p>Each claim needs a receipt reference and a unique vendor and receipt pair. The policy tool checks a fictional limit of ¥20,000 for travel, ¥12,000 for software or ¥5,000 for supplies.</p>
+          <p>Each claim needs a receipt reference and a unique vendor and receipt pair. The policy tool checks the organization’s saved spending limits. Every new claim keeps its policy version.</p>
           <p id="scan-help" hidden>Local OCR reads labeled English receipts in JPY. A missing or conflicting field stops the review. The app saves the extracted fields and discards the image. A match does not prove authenticity.</p>
           <p>In Ollama mode, the model selects a policy or requests clarification. Disagreement with the local classifier stops the review. With MCP, a read-only tool checks the amount against the selected limit. The app rechecks the rule locally. No payments are issued.</p>
         </details>

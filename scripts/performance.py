@@ -1,5 +1,6 @@
 """Local-only isolated performance stack; never operate on the demo project."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,8 @@ import socket
 import subprocess
 import time
 from urllib.request import urlopen
+
+from performance.reconcile import reconcile as reconcile_run
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNTS = ROOT / "artifacts/performance/accounts.json"
@@ -57,9 +60,23 @@ def ready():
         time.sleep(2)
     raise SystemExit("Performance identity not ready")
 
+def completed_count(metrics):
+    def count(name):
+        metric = metrics[name]
+        value = metric.get("values", metric)["count"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or int(value) != value:
+            raise ValueError("Invalid counter: " + name)
+        return int(value)
+    expected = count("expense_workflows_completed")
+    iterations = count("iterations")
+    if expected != iterations or expected < 5:
+        raise ValueError(f"Invalid workflow completion: {expected} of {iterations}")
+    return expected
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config"])
+    p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config", "baseline", "reconcile"])
     action = p.parse_args().action
     if action == "start":
         preflight()
@@ -75,8 +92,58 @@ def main():
         ready()
         subprocess.run(["k6", "run", "--summary-export", str(ACCOUNTS.parent / "smoke-summary.json"),
                         "performance/k6/smoke.js"], cwd=ROOT, check=True)
+    elif action == "baseline":
+        ready()
+        run_id = secrets.token_hex(8)
+        metadata = ACCOUNTS.parent / "baseline-latest.json"
+        manifest = {"run_id": run_id, "started": datetime.now(timezone.utc).isoformat(),
+                    "state": "running"}
+        write_report(metadata, manifest)
+        summary = ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")
+        command = ["k6", "run", "--summary-export", str(summary),
+                   "-e", "PERF_RUN_ID=" + run_id, "performance/k6/baseline.js"]
+        process = subprocess.run(command, cwd=ROOT, check=False)
+        manifest["k6_exit_code"] = process.returncode
+        try:
+            data = json.loads(summary.read_text())
+            metrics = data["metrics"]
+            expected = completed_count(metrics)
+            report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
+            write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
+            print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
+            if process.returncode:
+                raise ValueError(f"k6 acceptance thresholds failed (exit {process.returncode})")
+            manifest["state"] = "passed"
+        except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
+            manifest["state"] = "failed"
+            manifest["reason"] = str(exc)
+            write_report(metadata, manifest)
+            raise SystemExit("BASELINE FAIL: " + str(exc)) from exc
+        write_report(metadata, manifest)
+    elif action == "reconcile":
+        manifest = json.loads((ACCOUNTS.parent / "baseline-latest.json").read_text())
+        run_id = manifest["run_id"]
+        metrics = json.loads((ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")).read_text())["metrics"]
+        expected = completed_count(metrics)
+        report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
+        write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
+        print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
+        if manifest.get("k6_exit_code") != 0:
+            raise SystemExit("Reconciliation passed, but k6 success is not recorded")
+        manifest["state"] = "passed"
+        manifest.pop("reason", None)
+        write_report(ACCOUNTS.parent / "baseline-latest.json", manifest)
     else:
         compose("exec", "-T", "erp", "python", "-c", VERIFY)
+
+def write_report(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Atomic replacement retains protected 0600 permissions even if an old report exists.
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+        json.dump(data, out, indent=2)
+    os.replace(tmp, path)
+
 
 VERIFY = """import sqlite3,json
 db=sqlite3.connect('file:/data/erp.sqlite?mode=ro',uri=True)

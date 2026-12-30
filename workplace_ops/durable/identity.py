@@ -26,7 +26,7 @@ from .ledger import Account, Ledger, TENANTS, use_expense_llm
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 PERFORMANCE = os.getenv("EXPENSE_PROFILE") == "performance"
-ORIGIN = "http://127.0.0.1:8021" if PERFORMANCE else "http://127.0.0.1:8011"
+ORIGIN = "http://127.0.0.1:18221" if PERFORMANCE else "http://127.0.0.1:8011"
 ISSUER = ("http://localhost:8288" if PERFORMANCE else "http://localhost:8188") + "/realms/expenses"
 OIDC = "/protocol/openid-connect"
 CLIENT = "expense-web"

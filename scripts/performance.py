@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import time
 from urllib.request import urlopen
@@ -31,6 +32,20 @@ def environment():
 def compose(*args):
     subprocess.run([*COMPOSE, *args], cwd=ROOT, env=environment(), check=True)
 
+def preflight():
+    # Existing project-owned running bindings are allowed on repeated starts.
+    result = subprocess.run(["docker", "ps", "--filter",
+                             "label=com.docker.compose.project=workplace-expense-performance",
+                             "--format", "{{.Ports}}"], capture_output=True, text=True, check=True)
+    for port in (18221, 8288):
+        if f"127.0.0.1:{port}->" in result.stdout:
+            continue
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise SystemExit(f"Performance port {port} unavailable; no services started.") from exc
+
 def ready():
     for _ in range(75):
         try:
@@ -47,6 +62,7 @@ def main():
     p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config"])
     action = p.parse_args().action
     if action == "start":
+        preflight()
         compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
         ready()
     elif action == "status":

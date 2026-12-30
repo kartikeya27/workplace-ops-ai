@@ -8,7 +8,7 @@ def test_isolated_project_and_ports():
     assert performance.COMPOSE[3] == "workplace-expense-performance"
     assert performance.ACCOUNTS == ROOT / "artifacts/performance/accounts.json"
     config = (ROOT / "compose.performance.yaml").read_text()
-    assert "127.0.0.1:8021:8000" in config
+    assert "127.0.0.1:18221:8000" in config
     assert "127.0.0.1:8288:8080" in config
     assert "ports: !override" in config
     assert "external: true" not in config
@@ -16,7 +16,7 @@ def test_isolated_project_and_ports():
 def test_realm_preserves_security_contract():
     original = json.loads((ROOT / "config/expenses-realm.json").read_text())
     isolated = json.loads((ROOT / "config/performance-realm.json").read_text())
-    assert isolated == json.loads(json.dumps(original).replace("127.0.0.1:8011","127.0.0.1:8021"))
+    assert isolated == json.loads(json.dumps(original).replace("127.0.0.1:8011","127.0.0.1:18221"))
     assert isolated["clients"][0]["directAccessGrantsEnabled"] is False
     assert isolated["clients"][0]["attributes"]["pkce.code.challenge.method"] == "S256"
 

@@ -2,7 +2,7 @@
 
 Use Python and locally installed k6. The separate Compose project uses independent
 volumes and credentials under ignored artifacts/performance. It publishes only
-8021 (API) and 8288 (Keycloak) on loopback. Existing demo services are untouched.
+18221 (API) and 8288 (Keycloak) on loopback. Existing demo services are untouched.
 The normal identity profile remains the default; the performance profile selects
 fixed alternate loopback origin and issuer. Authorization code with PKCE, signed
 identity, session cookies and CSRF remain enabled. No password grant is enabled.
@@ -26,3 +26,8 @@ debug logging because authentication traffic contains credentials. Verification
 checks accumulated ERP rows, not a full ledger-to-ERP reconciliation.
 No external notifications, cloud load generation or paid inference are used.
 Monitoring overlays and higher concurrency are deferred until smoke passes.
+
+Startup checks both published ports before starting services. A port check cannot
+exclude a race or a Docker-specific reservation. When upgrading from the original
+8021 configuration, recreate only the performance identity container to reimport
+its realm (its development database is container-local, not a named volume).

@@ -18,10 +18,10 @@
     "implicitFlowEnabled": false,
     "directAccessGrantsEnabled": false,
     "serviceAccountsEnabled": false,
-    "redirectUris": ["http://127.0.0.1:8021/auth/callback"],
+    "redirectUris": ["http://127.0.0.1:18221/auth/callback"],
     "attributes": {
       "pkce.code.challenge.method": "S256",
-      "post.logout.redirect.uris": "http://127.0.0.1:8021/expenses"
+      "post.logout.redirect.uris": "http://127.0.0.1:18221/expenses"
     },
     "protocolMappers": [{
       "name": "expense roles",

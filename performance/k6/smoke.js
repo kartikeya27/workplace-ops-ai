@@ -3,7 +3,7 @@ import { check, fail, sleep } from 'k6';
 import { Trend } from 'k6/metrics';
 import { randomUUID } from 'k6/crypto';
 const accounts = JSON.parse(open('../../artifacts/performance/accounts.json'));
-const api = 'http://127.0.0.1:8021';
+const api = 'http://127.0.0.1:18221';
 const issuer = 'http://localhost:8288';
 const latency = new Trend('expense_api_ms', true);
 const workflow = new Trend('expense_workflow_ms', true);

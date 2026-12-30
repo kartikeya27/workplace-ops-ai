@@ -1,0 +1,21 @@
+# Use only with -p workplace-expense-performance and compose.identity.yaml.
+name: workplace-expense-performance
+services:
+  identity:
+    command: ["start-dev", "--import-realm", "--hostname=http://localhost:8288"]
+    ports: !override
+      - "127.0.0.1:8288:8080"
+    volumes: !override
+      - ./config/performance-realm.json:/opt/keycloak/data/import/expenses-realm.json:ro
+  api:
+    environment:
+      EXPENSE_PROFILE: performance
+      WORKPLACE_AI_MODE: deterministic
+    ports: !override
+      - "127.0.0.1:8021:8000"
+  worker:
+    environment:
+      WORKPLACE_AI_MODE: deterministic
+  worker-south:
+    environment:
+      WORKPLACE_AI_MODE: deterministic

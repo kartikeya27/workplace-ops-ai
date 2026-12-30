@@ -1,5 +1,6 @@
 """Local-only isolated performance stack; never operate on the demo project."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,8 @@ import socket
 import subprocess
 import time
 from urllib.request import urlopen
+
+from performance.reconcile import reconcile as reconcile_run
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNTS = ROOT / "artifacts/performance/accounts.json"
@@ -59,7 +62,7 @@ def ready():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config"])
+    p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config", "baseline", "reconcile"])
     action = p.parse_args().action
     if action == "start":
         preflight()
@@ -75,8 +78,56 @@ def main():
         ready()
         subprocess.run(["k6", "run", "--summary-export", str(ACCOUNTS.parent / "smoke-summary.json"),
                         "performance/k6/smoke.js"], cwd=ROOT, check=True)
+    elif action == "baseline":
+        ready()
+        run_id = secrets.token_hex(8)
+        metadata = ACCOUNTS.parent / "baseline-latest.json"
+        manifest = {"run_id": run_id, "started": datetime.now(timezone.utc).isoformat(),
+                    "state": "running"}
+        write_report(metadata, manifest)
+        summary = ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")
+        command = ["k6", "run", "--summary-export", str(summary),
+                   "-e", "PERF_RUN_ID=" + run_id, "performance/k6/baseline.js"]
+        process = subprocess.run(command, cwd=ROOT, check=False)
+        manifest["k6_exit_code"] = process.returncode
+        try:
+            data = json.loads(summary.read_text())
+            metrics = data["metrics"]
+            expected = int(metrics["expense_workflows_completed"]["values"]["count"])
+            iterations = int(metrics["iterations"]["values"]["count"])
+            if expected != iterations:
+                raise ValueError(f"Partial workflows: completed {expected} of {iterations} iterations")
+            report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
+            write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
+            print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
+            if process.returncode:
+                raise ValueError(f"k6 acceptance thresholds failed (exit {process.returncode})")
+            manifest["state"] = "passed"
+        except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
+            manifest["state"] = "failed"
+            manifest["reason"] = str(exc)
+            write_report(metadata, manifest)
+            raise SystemExit("BASELINE FAIL: " + str(exc)) from exc
+        write_report(metadata, manifest)
+    elif action == "reconcile":
+        manifest = json.loads((ACCOUNTS.parent / "baseline-latest.json").read_text())
+        run_id = manifest["run_id"]
+        metrics = json.loads((ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")).read_text())["metrics"]
+        expected = int(metrics["expense_workflows_completed"]["values"]["count"])
+        report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
+        write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
+        print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
     else:
         compose("exec", "-T", "erp", "python", "-c", VERIFY)
+
+def write_report(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Atomic replacement retains protected 0600 permissions even if an old report exists.
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+        json.dump(data, out, indent=2)
+    os.replace(tmp, path)
+
 
 VERIFY = """import sqlite3,json
 db=sqlite3.connect('file:/data/erp.sqlite?mode=ro',uri=True)

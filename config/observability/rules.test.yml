@@ -1,0 +1,39 @@
+rule_files:
+  - rules.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'up{job="workplace-ops",instance="ops-metrics:9108"}'
+        values: '1 0 0 0 1 1'
+      - series: 'workplace_ledger_up{tenant="north"}'
+        values: '1 1 1 1 1 1'
+      - series: 'workplace_ledger_up{tenant="south"}'
+        values: '1 1 1 1 1 1'
+      - series: 'workplace_erp_records{tenant="north",state="manual_review"}'
+        values: '0 1 1 1 0 0'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: WorkplaceExporterUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: workplace-ops
+              instance: ops-metrics:9108
+              severity: critical
+            exp_annotations:
+              summary: Operations exporter unavailable
+      - eval_time: 75s
+        alertname: WorkplaceExporterUnavailable
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: WorkplaceERPManualReview
+        exp_alerts:
+          - exp_labels:
+              tenant: north
+              state: manual_review
+              severity: critical
+            exp_annotations:
+              summary: ERP manual review required
+      - eval_time: 75s
+        alertname: WorkplaceERPManualReview
+        exp_alerts: []

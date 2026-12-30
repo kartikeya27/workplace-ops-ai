@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Workplace Operations
+    folder: WorkplaceOps
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/workplace-dashboards

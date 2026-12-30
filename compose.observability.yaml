@@ -1,0 +1,56 @@
+# Overlay only: preserve existing identity services and volumes.
+services:
+  ops-metrics:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      target: worker
+    command: ["python", "-m", "uvicorn", "workplace_ops.durable.ops_metrics:app", "--host", "0.0.0.0", "--port", "9108"]
+    environment:
+      OPS_NORTH_DSN: postgresql://reviewer:demo-local-only@ledger:5432/reviews
+      OPS_SOUTH_DSN: postgresql://south_reviewer:demo-south-local-only@ledger-south:5432/south_reviews
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./config/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/observability/rules.yml:/etc/prometheus/rules.yml:ro
+      - ops_prometheus:/prometheus
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:12.3.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${OPS_GRAFANA_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    entrypoint: ["/bin/sh", "/etc/workplace/grafana-start.sh"]
+    volumes:
+      - ops_grafana:/var/lib/grafana
+      - ./config/observability/grafana/start.sh:/etc/workplace/grafana-start.sh:ro
+      - ./config/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./config/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./config/observability/grafana/dashboards:/var/lib/workplace-dashboards:ro
+    restart: unless-stopped
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports:
+      - "127.0.0.1:9093:9093"
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+    volumes:
+      - ./config/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ops_alertmanager:/alertmanager
+    restart: unless-stopped
+volumes:
+  ops_alertmanager:
+  ops_prometheus:
+  ops_grafana:

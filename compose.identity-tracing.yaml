@@ -1,0 +1,17 @@
+# Optional extension of compose.identity.yaml and compose.tracing.yaml.
+services:
+  tracing:
+    ports: !override
+      - "127.0.0.1:16687:16686"
+  worker-south:
+    environment:
+      WORKPLACE_TRACE: compose
+  erp:
+    environment:
+      WORKPLACE_TRACE: compose
+  erp-north:
+    environment:
+      WORKPLACE_TRACE: compose
+  erp-south:
+    environment:
+      WORKPLACE_TRACE: compose

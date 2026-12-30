@@ -330,8 +330,9 @@ class Ledger:
                 payload = {"claim_id": str(row["id"]), "tenant": self.tenant,
                            "vendor": row["vendor"], "receipt": row["receipt"],
                            "yen": row["yen"], "currency": "JPY"}
-                db.execute("""INSERT INTO expense_erp_outbox (claim_id,tenant,payload)
-                    VALUES (%s,%s,%s)""", (row["id"], self.tenant, Jsonb(payload)))
+                with span("api", "expense.approval.outbox", parent={"traceparent": row["trace_parent"]} if row["trace_parent"] else {}, tenant=self.tenant):
+                    db.execute("""INSERT INTO expense_erp_outbox (claim_id,tenant,payload)
+                        VALUES (%s,%s,%s)""", (row["id"], self.tenant, Jsonb(payload)))
             return public(row)
 
     def erp_status(self, run_id):

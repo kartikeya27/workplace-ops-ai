@@ -48,6 +48,14 @@ function call(method, path, session, expected, body, label) {
   });
   latency.add(r.timings.duration);
   samples.add(1);
+  if (r.status !== expected) {
+    console.error(JSON.stringify({
+      operation: label, expected_status: expected, actual_status: r.status,
+      error_code: r.error_code || 0, duration_ms: r.timings.duration,
+      connecting_ms: r.timings.connecting, waiting_ms: r.timings.waiting,
+      timestamp: new Date().toISOString()
+    }));
+  }
   requireCheck(r.status === expected, label + ' status');
   return r.json();
 }

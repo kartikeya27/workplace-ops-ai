@@ -1,0 +1,50 @@
+# Optional performance-only monitoring overlay. Never use with the identity demo project.
+services:
+  ops-metrics:
+    extends:
+      file: compose.observability.yaml
+      service: ops-metrics
+    restart: "no"
+    depends_on:
+      ledger:
+        condition: service_healthy
+      ledger-south:
+        condition: service_healthy
+  prometheus:
+    extends:
+      file: compose.observability.yaml
+      service: prometheus
+    ports: !override
+      - "127.0.0.1:9190:9090"
+    volumes: !override
+      - ./config/performance-monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/observability/rules.yml:/etc/prometheus/rules.yml:ro
+      - perf_prometheus:/prometheus
+    restart: "no"
+  grafana:
+    extends:
+      file: compose.observability.yaml
+      service: grafana
+    ports: !override
+      - "127.0.0.1:3100:3000"
+    volumes: !override
+      - perf_grafana:/var/lib/grafana
+      - ./config/observability/grafana/start.sh:/etc/workplace/grafana-start.sh:ro
+      - ./config/performance-monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./config/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./config/performance-monitoring/grafana/dashboards:/var/lib/workplace-dashboards:ro
+    restart: "no"
+  alertmanager:
+    extends:
+      file: compose.observability.yaml
+      service: alertmanager
+    ports: !override
+      - "127.0.0.1:9193:9093"
+    volumes: !override
+      - ./config/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - perf_alertmanager:/alertmanager
+    restart: "no"
+volumes:
+  perf_prometheus:
+  perf_grafana:
+  perf_alertmanager:

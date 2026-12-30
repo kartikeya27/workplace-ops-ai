@@ -16,8 +16,6 @@ PORTS = (9190, 3100, 9193)
 
 def environment():
     data = performance.environment()
-    if not data.get("OPS_GRAFANA_PASSWORD"):
-        raise SystemExit("Export a nonempty OPS_GRAFANA_PASSWORD before monitoring startup.")
     return data
 
 
@@ -61,6 +59,8 @@ def main():
     if action == "config":
         compose("config", "-q")
     elif action == "start":
+        if not environment().get("OPS_GRAFANA_PASSWORD"):
+            raise SystemExit("Export a nonempty OPS_GRAFANA_PASSWORD before monitoring startup.")
         preflight()
         compose("up", "-d", "--no-deps", "--build", *SERVICES)
     elif action == "status":

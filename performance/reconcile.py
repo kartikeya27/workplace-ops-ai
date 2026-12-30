@@ -44,7 +44,7 @@ def evaluate(run_id, ledger_rows, erp_rows, expected):
     """Pure verification: require exact counts and exact tenant+claim+reference matches."""
     if not RUN_RE.fullmatch(run_id):
         raise ValueError("Invalid baseline run ID")
-    vendor = "PERF-BASE-" + run_id
+    vendor = "PERF-BASE-" + run_id.upper()
     if not isinstance(expected, int) or expected < 5:
         raise ValueError("Baseline must complete at least five workflows")
     if len(ledger_rows) != expected or len(erp_rows) != expected:
@@ -79,7 +79,7 @@ def evaluate(run_id, ledger_rows, erp_rows, expected):
 def reconcile(run_id, expected, compose, cwd, env):
     if not RUN_RE.fullmatch(run_id):
         raise ValueError("Invalid baseline run ID")
-    vendor = "PERF-BASE-" + run_id
+    vendor = "PERF-BASE-" + run_id.upper()
     def query(service, script):
         r = subprocess.run([*compose, "exec", "-T", service, "python", "-c", script, vendor],
                            cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=60)

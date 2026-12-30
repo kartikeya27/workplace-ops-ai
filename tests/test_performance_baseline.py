@@ -77,3 +77,17 @@ def test_summary_counter_formats(nested):
     metrics["expense_workflows_completed"] = metric(178.5)
     with pytest.raises(ValueError):
         completed_count(metrics)
+
+
+def test_reconciliation_uses_canonical_vendor(monkeypatch):
+    from performance import reconcile
+    from types import SimpleNamespace
+    ledgers, erp = extended()
+    def fake_run(args, **kwargs):
+        assert args[-1] == "PERF-BASE-ABCDEF1234567890"
+        assert kwargs["check"] is True
+        return SimpleNamespace(stdout=json.dumps(ledgers if "api" in args else erp))
+    monkeypatch.setattr(reconcile.subprocess, "run", fake_run)
+    result = reconcile.reconcile(RUN, 5, ["docker", "compose"], ROOT, {})
+    assert result["vendor"] == "PERF-BASE-ABCDEF1234567890"
+    assert result["result"] == "PASS"

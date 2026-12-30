@@ -61,3 +61,19 @@ def extended():
         ledgers.append([tenant, str(i), "approved", "complete", "synchronized", "ERP-" + str(i)])
         erp.append([tenant, str(i), "ERP-" + str(i), "receipt-" + str(i)])
     return ledgers, erp
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_summary_counter_formats(nested):
+    from scripts.performance import completed_count
+    def metric(n):
+        return {"values": {"count": n}} if nested else {"count": n}
+    metrics = {"expense_workflows_completed": metric(178), "iterations": metric(178)}
+    assert completed_count(metrics) == 178
+    metrics["iterations"] = metric(179)
+    with pytest.raises(ValueError):
+        completed_count(metrics)
+    metrics["iterations"] = metric(178)
+    metrics["expense_workflows_completed"] = metric(178.5)
+    with pytest.raises(ValueError):
+        completed_count(metrics)

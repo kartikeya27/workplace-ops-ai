@@ -60,6 +60,20 @@ def ready():
         time.sleep(2)
     raise SystemExit("Performance identity not ready")
 
+def completed_count(metrics):
+    def count(name):
+        metric = metrics[name]
+        value = metric.get("values", metric)["count"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or int(value) != value:
+            raise ValueError("Invalid counter: " + name)
+        return int(value)
+    expected = count("expense_workflows_completed")
+    iterations = count("iterations")
+    if expected != iterations or expected < 5:
+        raise ValueError(f"Invalid workflow completion: {expected} of {iterations}")
+    return expected
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config", "baseline", "reconcile"])
@@ -93,10 +107,7 @@ def main():
         try:
             data = json.loads(summary.read_text())
             metrics = data["metrics"]
-            expected = int(metrics["expense_workflows_completed"]["values"]["count"])
-            iterations = int(metrics["iterations"]["values"]["count"])
-            if expected != iterations:
-                raise ValueError(f"Partial workflows: completed {expected} of {iterations} iterations")
+            expected = completed_count(metrics)
             report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
             write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
             print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
@@ -113,10 +124,15 @@ def main():
         manifest = json.loads((ACCOUNTS.parent / "baseline-latest.json").read_text())
         run_id = manifest["run_id"]
         metrics = json.loads((ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")).read_text())["metrics"]
-        expected = int(metrics["expense_workflows_completed"]["values"]["count"])
+        expected = completed_count(metrics)
         report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
         write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
         print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
+        if manifest.get("k6_exit_code") != 0:
+            raise SystemExit("Reconciliation passed, but k6 success is not recorded")
+        manifest["state"] = "passed"
+        manifest.pop("reason", None)
+        write_report(ACCOUNTS.parent / "baseline-latest.json", manifest)
     else:
         compose("exec", "-T", "erp", "python", "-c", VERIFY)
 

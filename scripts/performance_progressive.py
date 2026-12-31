@@ -34,7 +34,10 @@ def validate_summary(metrics, vus):
     def value(name, statistic):
         metric = metrics[name]
         stats = metric.get("values", metric)
-        number = stats[statistic]
+        if statistic == "rate" and statistic not in stats:
+            number = stats["value"]
+        else:
+            number = stats[statistic]
         if isinstance(number, bool) or not isinstance(number, (int, float)):
             raise ValueError(f"Invalid k6 metric {name}.{statistic}")
         import math
@@ -44,7 +47,11 @@ def validate_summary(metrics, vus):
     checks = value("checks", "rate")
     err = value("http_req_failed", "rate")
     p95 = value("expense_api_ms", "p(95)")
-    p99 = value("expense_api_ms", "p(99)")
+    # Older exports omit p99; max is a conservative upper bound, not a measured percentile.
+    latency = metrics["expense_api_ms"]
+    latency = latency.get("values", latency)
+    p99_measured = "p(99)" in latency
+    p99 = value("expense_api_ms", "p(99)" if p99_measured else "max")
     iterations = value("iterations", "count")
     if checks != 1 or not 0 <= err < 0.01 or p95 >= 500 or p99 >= 1000:
         raise ValueError("k6 functional, HTTP-error or API latency gate failed")
@@ -55,7 +62,8 @@ def validate_summary(metrics, vus):
     if value("expense_workflow_stages", "count") != 4 * count:
         raise ValueError("Workflow-stage total mismatch")
     return {"vus": vus, "completed": count, "checks_rate": checks,
-            "unexpected_http_error_rate": err, "api_p95_ms": p95, "api_p99_ms": p99,
+            "unexpected_http_error_rate": err, "api_p95_ms": p95, "api_p99_ms": p99 if p99_measured else None,
+            "api_p99_upper_bound_ms": p99,
             "workflow_stages_total": 4 * count}
 
 def run(vus):
@@ -84,13 +92,23 @@ def run(vus):
             p.write_report(latest, manifest)
         save()
         started = time.monotonic()
+        wall_started = time.time()
+        p.write_report(directory / ("progressive-" + run_id + "-preflight.json"), before)
         try:
             command = ["k6", "run", "--summary-export", str(summary),
                        "-e", "PERF_RUN_ID=" + run_id, "-e", "PERF_VUS=" + str(vus),
                        "performance/k6/progressive.js"]
-            result = subprocess.run(command, cwd=p.ROOT, check=False, timeout=450)
+            import sys
+            import os
+            if sys.platform == "darwin":
+                command = ["caffeinate", "-i", "-s", *command]
+            env = {k: v for k, v in os.environ.items() if not k.startswith("K6_")}
+            result = subprocess.run(command, cwd=p.ROOT, env=env, check=False, timeout=450)
             manifest["k6_exit_code"] = result.returncode
             manifest["benchmark_seconds"] = time.monotonic() - started
+            manifest["wall_seconds"] = time.time() - wall_started
+            if abs(manifest["wall_seconds"] - manifest["benchmark_seconds"]) > 5:
+                raise ValueError("Wall-clock discontinuity or host sleep detected")
             if result.returncode:
                 raise ValueError(f"k6 returned {result.returncode}")
             if manifest["benchmark_seconds"] < MIN_SECONDS:

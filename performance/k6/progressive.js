@@ -2,6 +2,7 @@
 // Every completed iteration is one approved expense synchronized to the simulated ERP.
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
+import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import crypto from 'k6/crypto';
 
@@ -23,12 +24,13 @@ const stages = new Counter('expense_workflow_stages');
 
 export const options = {
   scenarios: { baseline: { executor: 'constant-vus', vus: vus, duration: '300s', gracefulStop: '90s' } },
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   thresholds: {
-    checks: ['rate==1'],
+    checks: [{ threshold: 'rate==1', abortOnFail: true }],
     expense_workflows_completed: ['count>=5'],
     expense_api_samples: ['count>=35'],
     expense_api_ms: ['p(95)<500', 'p(99)<1000'],
-    http_req_failed: ['rate<0.01'],
+    http_req_failed: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '10s' }],
   },
 };
 
@@ -41,12 +43,12 @@ function uuid() {
 }
 
 function assert(ok, label) {
-  if (!check(ok, { [label]: v => v === true })) fail(label);
+  if (!check(ok, { [label]: v => v === true })) { sleep(1); fail(label); }
 }
 
 function login(name, tenant, role) {
   const jar = new http.CookieJar();
-  const opts = { jar, redirects: 0, tags: { name: 'oidc' } };
+  const opts = { jar, redirects: 0, timeout: '15s', tags: { name: 'oidc' } };
   let r = http.get(api + '/auth/login', opts);
   assert(r.status === 303 && (r.headers.Location || '').startsWith(issuer + '/'), 'local auth redirect');
   r = http.get(r.headers.Location, opts);
@@ -67,7 +69,7 @@ function login(name, tenant, role) {
 
 function call(method, path, session, expected, body, label) {
   const r = http.request(method, api + path, body === undefined ? null : JSON.stringify(body), {
-    ...session, tags: { name: label }, responseCallback: http.expectedStatuses(expected),
+    ...session, timeout: '15s', tags: { name: label }, responseCallback: http.expectedStatuses(expected),
   });
   latency.add(r.timings.duration);
   samples.add(1);
@@ -75,6 +77,7 @@ function call(method, path, session, expected, body, label) {
     op: label, expected_status: expected, actual_status: r.status,
     error_code: r.error_code || 0, duration_ms: r.timings.duration, at: new Date().toISOString(),
   }));
+  if (r.status === 401) exec.test.abort('Unexpected authentication failure; no write replay');
   assert(r.status === expected, label + ' status');
   return r.json();
 }
@@ -86,7 +89,7 @@ function poll(path, session, predicate, label) {
     if (predicate(obj)) return obj;
     sleep(0.5);
   }
-  fail(label + ' deadline exceeded');
+  exec.test.abort(label + ' deadline exceeded');
 }
 
 export default function () {

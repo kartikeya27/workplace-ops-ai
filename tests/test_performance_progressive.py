@@ -72,3 +72,16 @@ def test_prometheus_series_gate(monkeypatch):
     monkeypatch.setattr(gates,"vector",broken)
     with pytest.raises(ValueError,match="seven"):
         gates.metrics()
+
+
+def test_legacy_rate_values_and_p99_bound():
+    data = summary()
+    data["checks"] = {"value": 1.0}
+    data["http_req_failed"] = {"value": 0.0}
+    data["expense_api_ms"] = {"p(95)": 28.77, "max": 190.68}
+    report = runner.validate_summary(data, 10)
+    assert report["api_p99_ms"] is None
+    assert report["api_p99_upper_bound_ms"] == 190.68
+    data["expense_api_ms"]["max"] = 1000
+    with pytest.raises(ValueError):
+        runner.validate_summary(data, 10)

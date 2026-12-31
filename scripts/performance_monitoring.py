@@ -10,7 +10,7 @@ from urllib.request import urlopen
 from scripts import performance
 
 COMPOSE = [*performance.COMPOSE, "-f", "compose.performance-monitoring.yaml"]
-SERVICES = ("ops-metrics", "prometheus", "grafana", "alertmanager")
+SERVICES = ("dependency-metrics", "ops-metrics", "prometheus", "grafana", "alertmanager")
 PORTS = (9190, 3100, 9193)
 
 

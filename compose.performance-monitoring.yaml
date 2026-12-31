@@ -10,6 +10,14 @@ services:
         condition: service_healthy
       ledger-south:
         condition: service_healthy
+  dependency-metrics:
+    extends:
+      file: compose.observability.yaml
+      service: ops-metrics
+    command: ["python", "-m", "uvicorn", "workplace_ops.durable.dependency_metrics:app", "--host", "0.0.0.0", "--port", "9108", "--no-access-log"]
+    environment:
+      WORKPLACE_REDIS_URL: redis://queue:6379/0
+    restart: "no"
   prometheus:
     extends:
       file: compose.observability.yaml

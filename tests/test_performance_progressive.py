@@ -54,13 +54,16 @@ def test_prometheus_series_gate(monkeypatch):
         if expr == "time() - workplace_resource_snapshot_timestamp_seconds":
             return [{"metric":{},"value":[1,"3.5"]}]
         if expr == "workplace_resource_up":
-            return [{"metric":{"service":"api"},"value":[1,"1"]}]
+            return [{"metric":{"service":name},"value":[1,"1"]}
+                    for name in sorted(__import__("scripts.performance_resources",fromlist=["SERVICES"]).SERVICES)]
         if expr == "workplace_resource_oom_kills_total":
-            return [{"metric":{"service":"api"},"value":[1,"0"]}]
+            return [{"metric":{"service":name},"value":[1,"0"]}
+                    for name in sorted(__import__("scripts.performance_resources",fromlist=["SERVICES"]).SERVICES)]
         if expr == 'ALERTS{alertstate="firing"}':
             return []
-        return [{"metric":{},"value":[1,"1"]}] * (2 if expr in
-                 ("workplace_ledger_up","workplace_postgres_up") else 1)
+        if expr in ("workplace_ledger_up","workplace_postgres_up"):
+            return [{"metric":{"tenant":tenant},"value":[1,"1"]} for tenant in ("north","south")]
+        return [{"metric":{},"value":[1,"1"]}]
     monkeypatch.setattr(gates, "vector", mock)
     assert gates.metrics()["monitoring_targets_up"] == 7
     def broken(expr):

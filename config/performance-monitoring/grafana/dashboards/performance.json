@@ -2,7 +2,7 @@
   "uid": "workplace-performance",
   "title": "WorkplaceOps — Isolated Performance",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "editable": false,
   "refresh": "15s",
   "time": {
@@ -498,7 +498,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(workplace_http_requests_total{status=~\"5..\"}[5m]))",
+          "expr": "(sum(rate(workplace_http_requests_total{status=~\"5..\"}[5m])) or (0 * sum(up{job=\"workplace-api\"} == 1))) and on() (up{job=\"workplace-api\"} == 1)",
           "legendFormat": "API server errors per second",
           "datasource": {
             "type": "prometheus",

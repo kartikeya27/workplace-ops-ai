@@ -1,5 +1,7 @@
 """Read-only, performance-project dependency probes."""
 import os
+from pathlib import Path
+from time import time
 from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
 import psycopg
@@ -40,4 +42,13 @@ def metrics():
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = [pool.submit(postgres,t) for t in ("north","south")] + [pool.submit(cache)]
         lines = [line for future in futures for line in future.result()]
+    snapshot = Path("/resource-snapshot/metrics.prom")
+    try:
+        if 0 <= time() - snapshot.stat().st_mtime <= 60:
+            lines.extend(snapshot.read_text().splitlines())
+            lines.append("workplace_resource_snapshot_up 1")
+        else:
+            lines.append("workplace_resource_snapshot_up 0")
+    except OSError:
+        lines.append("workplace_resource_snapshot_up 0")
     return PlainTextResponse("\n".join(lines)+"\n", media_type="text/plain; version=0.0.4")

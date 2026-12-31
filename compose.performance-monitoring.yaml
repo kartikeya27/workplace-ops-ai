@@ -17,6 +17,8 @@ services:
     command: ["python", "-m", "uvicorn", "workplace_ops.durable.dependency_metrics:app", "--host", "0.0.0.0", "--port", "9108", "--no-access-log"]
     environment:
       WORKPLACE_REDIS_URL: redis://queue:6379/0
+    volumes:
+      - ./artifacts/performance/resources:/resource-snapshot:ro
     restart: "no"
   prometheus:
     extends:

@@ -1,4 +1,5 @@
 """Redis carries only job IDs. PostgreSQL leases fence late or duplicate deliveries."""
+from .runtime_metrics import observe, start_metrics
 import logging
 import os
 import time
@@ -168,6 +169,7 @@ class Worker:
             event(db, saved, "retry_scheduled" if delay else action)
             return public(saved)
 
+    @observe("worker_delivery")
     def deliver(self, run_id):
         state = self.acquire(run_id)
         if state is None:
@@ -207,6 +209,7 @@ class Worker:
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    start_metrics()
     ledger = Ledger(os.environ["WORKPLACE_PG_DSN"], tenant=os.getenv("WORKPLACE_EXPENSE_TENANT"))
     client = redis.Redis.from_url(os.environ["WORKPLACE_REDIS_URL"], socket_connect_timeout=2,
                                   socket_timeout=3, retry_on_error=[])

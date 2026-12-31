@@ -1,0 +1,17 @@
+groups:
+  - name: performance-runtime
+    rules:
+      - alert: WorkplaceResourceSnapshotStale
+        expr: workplace_resource_snapshot_up == 0 or absent(workplace_resource_snapshot_up)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Local resource snapshot unavailable
+      - alert: WorkplaceRuntimeMetricsUnavailable
+        expr: up{job="workplace-runtime"} == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Runtime metrics endpoint unavailable

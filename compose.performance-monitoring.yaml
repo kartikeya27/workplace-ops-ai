@@ -1,5 +1,17 @@
 # Optional performance-only monitoring overlay. Never use with the identity demo project.
 services:
+  worker:
+    environment:
+      WORKPLACE_RUNTIME_METRICS: "1"
+  worker-south:
+    environment:
+      WORKPLACE_RUNTIME_METRICS: "1"
+  erp-north:
+    environment:
+      WORKPLACE_RUNTIME_METRICS: "1"
+  erp-south:
+    environment:
+      WORKPLACE_RUNTIME_METRICS: "1"
   ops-metrics:
     extends:
       file: compose.observability.yaml
@@ -29,6 +41,7 @@ services:
     volumes: !override
       - ./config/performance-monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./config/observability/rules.yml:/etc/prometheus/rules.yml:ro
+      - ./config/performance-monitoring/runtime-rules.yml:/etc/prometheus/runtime-rules.yml:ro
       - perf_prometheus:/prometheus
     restart: "no"
   grafana:

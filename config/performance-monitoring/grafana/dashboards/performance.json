@@ -1199,6 +1199,422 @@
           "showLegend": true
         }
       }
+    },
+    {
+      "id": 27,
+      "title": "Worker delivery duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"worker_delivery\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"worker_delivery\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"worker_delivery\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 28,
+      "title": "ERP processed tick duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_tick\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_tick\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_tick\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 29,
+      "title": "ERP lookup duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_lookup\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_lookup\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_lookup\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 30,
+      "title": "ERP post duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_post\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_post\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le,tenant) (rate(workplace_runtime_duration_seconds_bucket{operation=\"erp_post\",tenant=~\"$tenant\",outcome!=\"skipped\"}[5m])))",
+          "legendFormat": "{{tenant}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 31,
+      "title": "Runtime operation rate",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tenant,operation,outcome) (rate(workplace_runtime_operations_total{tenant=~\"$tenant\"}[5m]))",
+          "legendFormat": "{{tenant}} {{operation}} {{outcome}} {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 32,
+      "title": "Runtime scrape availability",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"workplace-runtime\",tenant=~\"$tenant\"}",
+          "legendFormat": "{{tenant}} {{operation}} {{outcome}} {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 33,
+      "title": "Queued jobs (ledger)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "workplace_expense_jobs{state=\"queued\",tenant=~\"$tenant\"}",
+          "legendFormat": "{{tenant}} {{operation}} {{outcome}} {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 34,
+      "title": "Snapshot age",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "workplace-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - workplace_resource_snapshot_timestamp_seconds",
+          "legendFormat": "{{tenant}} {{operation}} {{outcome}} {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "workplace-prometheus"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
     }
   ]
 }

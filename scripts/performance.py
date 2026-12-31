@@ -1,5 +1,7 @@
 """Local-only isolated performance stack; never operate on the demo project."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 from datetime import datetime, timezone
 import json
 import os
@@ -106,10 +108,29 @@ def execute_baseline(command, summary, metadata, manifest):
         write_report(metadata, manifest)
 
 
+@contextmanager
+def benchmark_lock():
+    ACCOUNTS.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(ACCOUNTS.parent / 'benchmark.lock', 'a', opener=lambda p, f: os.open(p, f, 0o600)) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SystemExit('Another managed benchmark is running') from exc
+        yield
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config", "baseline", "reconcile"])
     action = p.parse_args().action
+    if action in ('smoke', 'baseline', 'stop', 'start'):
+        with benchmark_lock():
+            dispatch(action)
+    else:
+        dispatch(action)
+
+
+def dispatch(action):
     if action == "start":
         preflight()
         compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")

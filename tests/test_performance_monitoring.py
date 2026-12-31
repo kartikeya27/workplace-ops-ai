@@ -9,7 +9,7 @@ def test_performance_only_compose_project():
     assert monitoring.COMPOSE[:4] == [
         "docker", "compose", "-p", "workplace-expense-performance"]
     assert monitoring.COMPOSE[-1] == "compose.performance-monitoring.yaml"
-    assert monitoring.SERVICES == ("ops-metrics", "prometheus", "grafana", "alertmanager")
+    assert monitoring.SERVICES == ("dependency-metrics", "ops-metrics", "prometheus", "grafana", "alertmanager")
 
 
 def test_monitoring_overlay_scoped_volumes_and_ports():

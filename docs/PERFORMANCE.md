@@ -58,3 +58,7 @@ Startup checks local port availability, subject to bind races/Docker reservation
 To change a previously imported realm, recreate only the performance identity
 container. Monitoring overlays and higher-concurrency stages will be introduced
 separately; do not enable them against unrelated stacks.
+
+### Interrupted baseline runs
+
+The runner records elapsed benchmark seconds, finish time and terminal state. Keyboard interrupts and the 180-second subprocess timeout mark the run interrupted; launch failures mark it failed. A successful exit shorter than 60 seconds is rejected. Reconciliation cannot certify a running or interrupted manifest. Existing claims are retained. Abrupt process termination (such as SIGKILL or host power loss) can still leave a running manifest; treat it as uncertified. Historical successful manifests remain compatible. No database cleanup is performed.

@@ -1,4 +1,5 @@
 """Durable ERP sync with at-least-once delivery and idempotent external writes."""
+from .runtime_metrics import observe, start_metrics
 import logging
 import os
 import time
@@ -24,12 +25,14 @@ class ERPClient:
             raise ValueError("ERP service token is not configured.")
         return {"X-ERP-Token": self.token}
 
+    @observe("erp_post")
     def post(self, payload):
         with httpx.Client(timeout=3, trust_env=False) as client:
             response = client.post(self.base_url + "/entries", json=payload, headers={**self.headers, **carrier()})
             response.raise_for_status()
             return response.json()["reference"]
 
+    @observe("erp_lookup")
     def lookup(self, tenant, claim_id):
         with httpx.Client(timeout=3, trust_env=False) as client:
             response = client.get(self.base_url + "/entries/" + tenant + "/" + str(claim_id),
@@ -47,6 +50,7 @@ class ERPSync:
         self.ledger = ledger
         self.client = client or ERPClient()
 
+    @observe("erp_tick")
     def tick(self):
         # Row lock held across a short, bounded local call so two workers cannot
         # deliver one claim simultaneously. A crash releases it; ERP is idempotent.
@@ -100,6 +104,7 @@ class ERPSync:
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    start_metrics()
     tenant = os.environ["WORKPLACE_EXPENSE_TENANT"]
     ledger = Ledger(os.environ["WORKPLACE_PG_DSN"], tenant=tenant)
     ledger.initialize()

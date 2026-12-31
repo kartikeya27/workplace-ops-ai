@@ -74,6 +74,38 @@ def completed_count(metrics):
     return expected
 
 
+def execute_baseline(command, summary, metadata, manifest):
+    """Finalize the manifest even on a terminal interrupt; never certify partial runs."""
+    started = time.monotonic()
+    try:
+        process = subprocess.run(command, cwd=ROOT, check=False, timeout=180)
+        manifest["k6_exit_code"] = process.returncode
+        manifest["benchmark_seconds"] = time.monotonic() - started
+        if process.returncode:
+            raise ValueError(f"k6 did not succeed (exit {process.returncode})")
+        if manifest["benchmark_seconds"] < 60:
+            raise ValueError("Benchmark ended before the configured 60 seconds")
+        metrics = json.loads(summary.read_text())["metrics"]
+        expected = completed_count(metrics)
+        run_id = manifest["run_id"]
+        report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
+        write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
+        print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
+        manifest["state"] = "passed"
+    except (KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
+        manifest["state"] = "interrupted"
+        manifest["reason"] = type(exc).__name__
+        raise SystemExit("BASELINE INTERRUPTED") from exc
+    except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
+        manifest["state"] = "failed"
+        manifest["reason"] = str(exc)
+        raise SystemExit("BASELINE FAIL: " + str(exc)) from exc
+    finally:
+        manifest.setdefault("benchmark_seconds", time.monotonic() - started)
+        manifest["finished"] = datetime.now(timezone.utc).isoformat()
+        write_report(metadata, manifest)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["start", "status", "smoke", "verify", "stop", "config", "baseline", "reconcile"])
@@ -102,26 +134,13 @@ def main():
         summary = ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")
         command = ["k6", "run", "--summary-export", str(summary),
                    "-e", "PERF_RUN_ID=" + run_id, "performance/k6/baseline.js"]
-        process = subprocess.run(command, cwd=ROOT, check=False)
-        manifest["k6_exit_code"] = process.returncode
-        try:
-            data = json.loads(summary.read_text())
-            metrics = data["metrics"]
-            expected = completed_count(metrics)
-            report = reconcile_run(run_id, expected, COMPOSE, ROOT, environment())
-            write_report(ACCOUNTS.parent / ("baseline-" + run_id + "-reconcile.json"), report)
-            print("BASELINE RUN RECONCILIATION:", json.dumps(report), flush=True)
-            if process.returncode:
-                raise ValueError(f"k6 acceptance thresholds failed (exit {process.returncode})")
-            manifest["state"] = "passed"
-        except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
-            manifest["state"] = "failed"
-            manifest["reason"] = str(exc)
-            write_report(metadata, manifest)
-            raise SystemExit("BASELINE FAIL: " + str(exc)) from exc
-        write_report(metadata, manifest)
+        execute_baseline(command, summary, metadata, manifest)
     elif action == "reconcile":
         manifest = json.loads((ACCOUNTS.parent / "baseline-latest.json").read_text())
+        if manifest.get("state") in ("running", "interrupted"):
+            raise SystemExit("Cannot certify an unfinished or interrupted benchmark")
+        if manifest.get("benchmark_seconds", 60) < 60:
+            raise SystemExit("Cannot certify a shortened benchmark")
         run_id = manifest["run_id"]
         metrics = json.loads((ACCOUNTS.parent / ("baseline-" + run_id + "-summary.json")).read_text())["metrics"]
         expected = completed_count(metrics)

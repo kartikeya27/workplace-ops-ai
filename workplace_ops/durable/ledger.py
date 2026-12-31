@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -99,6 +100,17 @@ class Ledger:
                                application_name="workplace-expenses")
 
     def initialize(self):
+        # A live worker may hold a row lock during a rolling restart.
+        # Retry the entire rolled-back transaction, never partial DDL.
+        for attempt in range(5):
+            try:
+                return self._initialize_once()
+            except psycopg.errors.DeadlockDetected:
+                if attempt == 4:
+                    raise
+                time.sleep(0.25 * 2 ** attempt)
+
+    def _initialize_once(self):
         with self.connect() as db:
             # Multiple API and worker processes may start at once.
             db.execute("SELECT pg_advisory_xact_lock(92104050)")

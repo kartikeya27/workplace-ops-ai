@@ -12,3 +12,6 @@ scrape_configs:
   - job_name: workplace-ops
     static_configs:
       - targets: ["ops-metrics:9108"]
+  - job_name: workplace-api
+    static_configs:
+      - targets: ["api:8000"]

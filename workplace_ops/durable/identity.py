@@ -140,7 +140,7 @@ def create_app(ledgers=None):
     internal = {"compose": "http://identity:8080", "local": "http://127.0.0.1:8188"}
     login = Login(internal[os.getenv("EXPENSE_IDP", "local")])
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "api"] if PERFORMANCE else ["127.0.0.1"])
     app.add_api_route("/auth/login", login.start, methods=["GET"])
     app.add_api_route("/auth/callback", login.finish, methods=["GET"])
 
@@ -253,4 +253,7 @@ def create_app(ledgers=None):
         return await run_in_threadpool(invoke, db.save_scan, result)
 
     app.include_router(router(None, authorized_ledger=scoped))
+    if PERFORMANCE:
+        from .http_metrics import install
+        install(app)
     return app
